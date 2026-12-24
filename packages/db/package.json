@@ -1,0 +1,22 @@
+{
+  "name": "@shared-soundz/db",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "seed": "bun run src/seed.ts",
+    "typecheck": "tsc --noEmit --pretty false"
+  },
+  "dependencies": {
+    "@shared-soundz/core": "workspace:*",
+    "drizzle-orm": "catalog:runtime"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:tooling",
+    "drizzle-kit": "catalog:tooling",
+    "typescript": "catalog:tooling"
+  }
+}

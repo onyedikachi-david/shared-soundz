@@ -1,0 +1,53 @@
+# Shared Soundz Musical Consult
+
+**Tagline:** *Enriching lives with soundz*
+
+An integrated full-stack platform for **Online Music Education (Piano & Violin)**, **Musical Instruments E-commerce**, **Music Educator Recruitment**, and an **Administrator Control Room** — built with **Bun**, **ElysiaJS (`1.4.x`)**, **React 19**, **Tailwind CSS v4**, and **Drizzle ORM + SQLite (`bun:sqlite`)**.
+
+## Architecture
+
+Inspired by Beacon's clean Bun monorepo architecture and `fframes.studio`'s sculptural editorial landing page:
+
+- `packages/core` — Pure domain logic, currency formatting (NGN ₦ / USD $), shipping zones, payment reference generation, and the strictly grounded AI assistant engine.
+- `packages/db` — Drizzle ORM + `bun:sqlite` schema, WAL-mode client, and idempotent database seeder.
+- `apps/server` — ElysiaJS REST + OpenAPI (`/openapi`) server handling Argon2id session authentication, Bachs checkout initialization/verification and HMAC-signed webhooks (`/api/payments/webhooks/bachs`), multipart CV & product image uploads, automated email logging/SMTP delivery, SQLite backup downloads, and same-origin production SPA serving.
+- `apps/web` — React 19 + Vite + Tailwind CSS v4 + TanStack Query frontend featuring:
+  - `fframes.studio`-inspired landing page with crosshair-framed hero, interactive Web Audio acoustic sculpture & transport scrubber, dark obsidian 4-pillar showcase, quick-start console, and oversized editorial footer.
+  - Complete public flows: Home, About Us, Online Music Academy, Multi-step Student Registration & Payment, Music Store & Cart Checkout, Careers / Teacher Application with CV Upload, Contact & FAQs, Login / My Account, and Floating WhatsApp + Grounded AI Assistant.
+  - Beacon-inspired Administrator Dashboard (`/admin`) for independent, code-free management.
+
+## Quick Start
+
+```bash
+# 1. Install dependencies
+bun install
+
+# 2. Copy environment template (optional — works out of the box with built-in sandbox checkout & local email logging)
+cp .env.example .env
+
+# 3. Start both Elysia API (port 3001) and React Vite dev server (port 5173)
+bun run dev
+```
+
+Visit **http://localhost:5173** (API OpenAPI docs at **http://localhost:3001/openapi**).
+
+## Verification Commands
+
+```bash
+bun run typecheck   # Full monorepo TypeScript check
+bun run test        # Elysia API integration test suite
+bun run build       # Production React bundle + server TypeScript build
+```
+
+## Production Deployment (Single Container)
+
+```bash
+docker build -t shared-soundz .
+docker run -p 3001:3001 \
+  -v shared_soundz_data:/app/data \
+  -v shared_soundz_uploads:/app/uploads \
+  --env-file .env \
+  shared-soundz
+```
+
+See [ADMIN_GUIDE.md](./ADMIN_GUIDE.md) for administrator login credentials and operating instructions, and [COST_BREAKDOWN.md](./COST_BREAKDOWN.md) for the Section 14 budget and recurring cost breakdown.

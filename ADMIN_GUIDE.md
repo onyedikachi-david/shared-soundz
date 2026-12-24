@@ -1,0 +1,60 @@
+# Administrator Guide — Shared Soundz Musical Consult
+
+This guide explains how to manage the entire Shared Soundz Musical Consult website independently—without needing a developer.
+
+## 1. Login Credentials
+
+Go to **`/login`** (or click **Login / Account** in the top navigation bar):
+
+- **Administrator Account**
+  - **Email:** `admin@sharedsoundz.com`
+  - **Initial Password:** `SoundzAdmin2026!`
+  - **Dashboard URL:** `/admin`
+
+- **Demo Student Account** (for testing the student portal)
+  - **Email:** `student@sharedsoundz.com`
+  - **Initial Password:** `Student2026!`
+  - **Portal URL:** `/account`
+
+> **Security Tip:** Before launching publicly, change the default administrator password and set a strong `SESSION_SECRET` in `.env`.
+
+## 2. Managing the Online Music Academy
+
+1. Open **Admin Dashboard → Academy**.
+2. **View Registered Students:** Inspect every student's instrument, programme tier, country, time zone, preferred days/times, payment status (`paid` vs `pending`/`failed`), and enrolment status.
+   - *Safety Rule:* The platform never marks an unpaid registration as a confirmed paid enrolment.
+3. **Assign Teachers & Update Status:** Use the dropdowns beside any student row to update their enrolment status (`confirmed`, `active`, `completed`) or assign an approved faculty teacher.
+4. **Edit Course Descriptions & Fees (No Coding):** Click **Edit** on any Piano or Violin programme to update the title, course overview, duration, lesson frequency, class format, Naira (`NGN`) fee, or international (`USD`) fee. Changes go live immediately on the Academy page and in the AI Assistant.
+
+## 3. Managing the Music Store
+
+1. Open **Admin Dashboard → Music Store**.
+2. **Add a Product:** Fill in the product name, category, NGN & USD prices, stock quantity, description, and click **Upload Photo** to upload a product image directly from your computer.
+3. **Update Inventory:** Use the **-1 Stock** / **+1 Stock** buttons or delete discontinued items. Stock automatically decrements when a customer's order payment is verified.
+4. **Manage Orders:** Review paid customer orders, delivery addresses, and update statuses from `paid` → `processing` → `shipped` → `delivered`.
+
+## 4. Managing Teacher Recruitment
+
+1. Open **Admin Dashboard → Recruitment**.
+2. Review applicant qualifications, certifications, teaching experience, biography, and optional demo links.
+3. Click **Download CV** to download the applicant's PDF/DOCX resume.
+4. Change application status (`under_review`, `shortlisted`, `interview_scheduled`, `approved`, `rejected`).
+   - Selecting **`approved`** automatically adds the educator to your **Approved Teachers** faculty roster and displays them on the About page and teacher assignment dropdown.
+
+## 5. Managing Website Content, FAQs, Enquiries & Backups
+
+1. Open **Admin Dashboard → Content, FAQs & Enquiries** to edit:
+   - Homepage hero headline, brand tagline, About Us heading
+   - Official business email, WhatsApp number, and business location
+   - FAQs (add or remove questions—automatically synced to both the Contact page and the AI Assistant)
+   - Website enquiries submitted via the Contact form
+2. Open **Admin Dashboard → Payments & Emails** to inspect every payment transaction reference and every automated email sent by the system.
+3. Click **Download DB Backup** in the left sidebar at any time to save a complete copy of your database (`.db` file) to your computer.
+
+## 6. Enabling Live Payments & Emails
+
+Edit `.env` on your server and restart the app:
+
+- **Bachs Payments:** Set `BACHS_API_KEY` (`sk_sandbox_...` for sandbox testing or `sk_live_...` for live production — supports NGN cards & bank transfer and international USD cards) and `BACHS_WEBHOOK_SECRET` (`whsec_...`).
+- **Bachs Webhook Endpoint:** In your Bachs dashboard, register `https://<your-domain>/api/payments/webhooks/bachs` for `collection.succeeded`, `checkout.completed`, `collection.failed`, and `refund.paid` events.
+- **Email Delivery (SMTP):** Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, and `ADMIN_NOTIFICATION_EMAIL` (works with Zoho Mail, Google Workspace, Resend, or Brevo). When blank, all emails are safely logged inside **Admin Dashboard → Payments & Emails**.

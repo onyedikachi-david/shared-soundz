@@ -1,0 +1,13 @@
+node_modules/
+dist/
+dist-types/
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+!.env.example
+uploads/
+.impeccable/
+.DS_Store
+*.tsbuildinfo

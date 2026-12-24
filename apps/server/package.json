@@ -1,0 +1,31 @@
+{
+  "name": "@shared-soundz/server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./contracts": "./src/app.ts"
+  },
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun run src/index.ts",
+    "build": "tsc --build --pretty false",
+    "test": "bun test src",
+    "typecheck": "tsc --noEmit --pretty false"
+  },
+  "dependencies": {
+    "@elysiajs/cors": "catalog:runtime",
+    "@elysiajs/openapi": "catalog:runtime",
+    "@elysiajs/static": "catalog:runtime",
+    "@shared-soundz/core": "workspace:*",
+    "@shared-soundz/db": "workspace:*",
+    "drizzle-orm": "catalog:runtime",
+    "elysia": "catalog:runtime",
+    "nodemailer": "catalog:runtime"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:tooling",
+    "@types/nodemailer": "catalog:tooling",
+    "typescript": "catalog:tooling"
+  }
+}

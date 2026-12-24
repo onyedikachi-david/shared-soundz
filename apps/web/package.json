@@ -1,0 +1,37 @@
+{
+  "name": "@shared-soundz/web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --port 4173",
+    "typecheck": "tsc --noEmit --pretty false"
+  },
+  "dependencies": {
+    "@elysiajs/eden": "catalog:web",
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@fontsource-variable/newsreader": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@shared-soundz/core": "workspace:*",
+    "@tanstack/react-query": "catalog:web",
+    "clsx": "catalog:web",
+    "lucide-react": "catalog:web",
+    "motion": "catalog:web",
+    "react": "catalog:web",
+    "react-dom": "catalog:web",
+    "sonner": "catalog:web",
+    "tailwind-merge": "catalog:web"
+  },
+  "devDependencies": {
+    "@shared-soundz/server": "workspace:*",
+    "@tailwindcss/vite": "catalog:web",
+    "@types/react": "catalog:web",
+    "@types/react-dom": "catalog:web",
+    "@vitejs/plugin-react": "catalog:web",
+    "tailwindcss": "catalog:web",
+    "typescript": "catalog:tooling",
+    "vite": "catalog:web"
+  }
+}

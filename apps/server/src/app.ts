@@ -1,0 +1,2165 @@
+import { existsSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import { cors } from "@elysiajs/cors";
+import { openapi } from "@elysiajs/openapi";
+import { and, asc, desc, eq, ne } from "drizzle-orm";
+import { Elysia, t } from "elysia";
+import {
+  answerFromKnowledgeBase,
+  formatMoney,
+  generatePaymentReference,
+  getShippingZone,
+  PRODUCT_CATEGORIES,
+  SHIPPING_ZONES,
+  slugify,
+  type Currency,
+  type PaymentProvider,
+} from "@shared-soundz/core";
+import {
+  createDatabase,
+  emailLogs,
+  enquiries,
+  faqs,
+  lessonSessions,
+  orders,
+  payments,
+  paymentWebhookEvents,
+  products,
+  programmes,
+  registrations,
+  seedDatabase,
+  siteSettings,
+  teacherApplications,
+  teachers,
+  users,
+  type SharedSoundzDb,
+} from "@shared-soundz/db";
+import {
+  createSession,
+  deleteSession,
+  getSessionUser,
+  SESSION_COOKIE_NAME,
+} from "./services/auth.ts";
+import {
+  parseBachsCheckoutCompletedEvent,
+  parseBachsCollectionFailedEvent,
+  parseBachsCollectionSucceededEvent,
+  parseBachsRefundPaidEvent,
+  verifyBachsWebhookSignature,
+} from "./services/bachs.ts";
+import { getAdminNotificationEmail, sendAndLogEmail } from "./services/email.ts";
+import {
+  ensureSessionsForRegistration,
+  syncGoogleMeetSessionDuration,
+} from "./services/meet.ts";
+import {
+  BachsApiError,
+  createPaymentService,
+  type BachsRuntimeConfig,
+} from "./services/payments.ts";
+import { getUploadRoot, saveUploadedFile } from "./services/uploads.ts";
+
+function parseJsonArray(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseJsonRecord(raw: string): Record<string, string> {
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, string>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function serializeProgramme(row: typeof programmes.$inferSelect) {
+  return {
+    ...row,
+    learningObjectives: parseJsonArray(row.learningObjectives),
+    benefits: parseJsonArray(row.benefits),
+    requirements: parseJsonArray(row.requirements),
+  };
+}
+
+function serializeProduct(row: typeof products.$inferSelect) {
+  return {
+    ...row,
+    specifications: parseJsonRecord(row.specifications),
+    images: parseJsonArray(row.images),
+  };
+}
+
+async function getSettingsMap(db: SharedSoundzDb): Promise<Record<string, string>> {
+  const rows = await db.select().from(siteSettings);
+  const map: Record<string, string> = {};
+  for (const r of rows) map[r.key] = r.value;
+  return map;
+}
+
+export interface CreateAppOptions {
+  dbPath?: string;
+  serveWebDist?: boolean;
+  bachs?: BachsRuntimeConfig;
+}
+
+export async function createApp(options: CreateAppOptions = {}) {
+  const { db, path: dbFilePath } = createDatabase(options.dbPath);
+  await seedDatabase(db);
+  const uploadRoot = getUploadRoot();
+  const paymentService = createPaymentService(options.bachs);
+
+  const resolveUser = async (cookieVal: unknown) => {
+    const token = typeof cookieVal === "string" ? cookieVal : undefined;
+    return getSessionUser(db, token);
+  };
+
+  type PaymentRow = typeof payments.$inferSelect;
+
+  const findPaymentByCheckoutOrReference = async (input: {
+    providerCheckoutId?: string | null;
+    reference?: string | null;
+  }): Promise<PaymentRow | undefined> => {
+    if (input.providerCheckoutId) {
+      const byCheckout = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.providerCheckoutId, input.providerCheckoutId))
+        .limit(1);
+      if (byCheckout[0]) return byCheckout[0];
+    }
+    if (input.reference) {
+      const byRef = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.reference, input.reference))
+        .limit(1);
+      if (byRef[0]) return byRef[0];
+    }
+    return undefined;
+  };
+
+  const buildPaymentDetails = async (payment: PaymentRow) => {
+    if (payment.kind === "registration") {
+      const regRows = await db
+        .select()
+        .from(registrations)
+        .where(eq(registrations.id, payment.entityId))
+        .limit(1);
+      const reg = regRows[0];
+      const progRows = reg
+        ? await db
+            .select()
+            .from(programmes)
+            .where(eq(programmes.id, reg.programmeId))
+            .limit(1)
+        : [];
+      const prog = progRows[0];
+      return {
+        email: payment.customerEmail,
+        programmeTitle: prog?.title ?? `${reg?.instrument ?? ""} ${reg?.tier ?? ""}`.trim(),
+        preferredDays: reg?.preferredDays ?? "",
+        preferredTime: reg?.preferredTime ?? "",
+        timezone: reg?.timezone ?? "",
+      };
+    }
+
+    const ordRows = await db
+      .select()
+      .from(orders)
+      .where(eq(orders.id, payment.entityId))
+      .limit(1);
+    const ord = ordRows[0];
+    const zone = ord ? getShippingZone(ord.shippingZone) : SHIPPING_ZONES[0];
+    return {
+      email: payment.customerEmail,
+      shippingLabel: zone.label,
+      shippingEta: zone.eta,
+    };
+  };
+
+  const markPaymentFailed = async (payment: PaymentRow) => {
+    const now = new Date().toISOString();
+    const updated = await db
+      .update(payments)
+      .set({ status: "failed" })
+      .where(and(eq(payments.id, payment.id), eq(payments.status, "pending")))
+      .returning({ id: payments.id });
+
+    if (updated.length === 0) return false;
+
+    if (payment.kind === "registration") {
+      await db
+        .update(registrations)
+        .set({ paymentStatus: "failed", updatedAt: now })
+        .where(
+          and(
+            eq(registrations.id, payment.entityId),
+            ne(registrations.paymentStatus, "paid"),
+          ),
+        );
+    } else if (payment.kind === "order") {
+      await db
+        .update(orders)
+        .set({ paymentStatus: "failed", updatedAt: now })
+        .where(
+          and(eq(orders.id, payment.entityId), ne(orders.paymentStatus, "paid")),
+        );
+    }
+    return true;
+  };
+
+  const fulfillVerifiedPayment = async (
+    payment: PaymentRow,
+    gatewayReference: string,
+  ): Promise<{ alreadyVerified: boolean }> => {
+    const now = new Date().toISOString();
+    const updated = await db
+      .update(payments)
+      .set({
+        status: "paid",
+        gatewayReference,
+        verifiedAt: now,
+      })
+      .where(and(eq(payments.id, payment.id), ne(payments.status, "paid")))
+      .returning({ id: payments.id });
+
+    if (updated.length === 0) {
+      return { alreadyVerified: true };
+    }
+
+    const formattedAmount = formatMoney(payment.amount, payment.currency as Currency);
+    const adminEmail = getAdminNotificationEmail();
+
+    if (payment.kind === "registration") {
+      await db
+        .update(registrations)
+        .set({
+          paymentStatus: "paid",
+          enrolmentStatus: "confirmed",
+          updatedAt: now,
+        })
+        .where(eq(registrations.id, payment.entityId));
+
+      const regRows = await db
+        .select()
+        .from(registrations)
+        .where(eq(registrations.id, payment.entityId))
+        .limit(1);
+      const reg = regRows[0];
+
+      if (reg) {
+        const progRows = await db
+          .select()
+          .from(programmes)
+          .where(eq(programmes.id, reg.programmeId))
+          .limit(1);
+        await ensureSessionsForRegistration(db, reg, progRows[0]);
+      }
+
+      await sendAndLogEmail(db, {
+        recipient: payment.customerEmail,
+        subject: `Enrolment Confirmed — Shared Soundz Musical Consult (${payment.reference})`,
+        body: `Hello ${payment.customerName},\n\nYour online music lesson registration and payment of ${formattedAmount} have been confirmed!\n\nTransaction Reference: ${payment.reference}\nInstrument: ${reg?.instrument ?? ""}\nProgramme: ${reg?.tier ?? ""}\nPreferred Schedule: ${reg?.preferredDays ?? ""} (${reg?.preferredTime ?? ""}, ${reg?.timezone ?? ""})\n\nOur Academy Coordinator will send your live lesson link and teacher introduction within 24 hours.\n\nWarm regards,\nShared Soundz Musical Consult — Enriching lives with soundz`,
+        kind: "registration_confirmed",
+      });
+
+      await sendAndLogEmail(db, {
+        recipient: adminEmail,
+        subject: `New Paid Student Registration: ${payment.customerName} (${payment.reference})`,
+        body: `A new student enrolment has been paid and confirmed.\n\nStudent: ${payment.customerName} (${payment.customerEmail})\nInstrument: ${reg?.instrument ?? ""} — ${reg?.tier ?? ""}\nAmount: ${formattedAmount}\nReference: ${payment.reference}\nCountry / Timezone: ${reg?.country ?? ""} / ${reg?.timezone ?? ""}`,
+        kind: "admin_new_registration",
+      });
+    } else if (payment.kind === "order") {
+      const ordRows = await db
+        .select()
+        .from(orders)
+        .where(eq(orders.id, payment.entityId))
+        .limit(1);
+      const ord = ordRows[0];
+
+      await db
+        .update(orders)
+        .set({
+          paymentStatus: "paid",
+          orderStatus: "paid",
+          updatedAt: now,
+        })
+        .where(eq(orders.id, payment.entityId));
+
+      // Decrement product stock safely
+      if (ord) {
+        try {
+          const items = JSON.parse(ord.items) as Array<{
+            productId: string;
+            quantity: number;
+          }>;
+          for (const item of items) {
+            const pRows = await db
+              .select()
+              .from(products)
+              .where(eq(products.id, item.productId))
+              .limit(1);
+            const prod = pRows[0];
+            if (prod) {
+              await db
+                .update(products)
+                .set({
+                  stock: Math.max(0, prod.stock - item.quantity),
+                  updatedAt: now,
+                })
+                .where(eq(products.id, prod.id));
+            }
+          }
+        } catch {
+          // Ignore malformed items JSON
+        }
+      }
+
+      await sendAndLogEmail(db, {
+        recipient: payment.customerEmail,
+        subject: `Order Confirmed — Shared Soundz Music Store (${payment.reference})`,
+        body: `Hello ${payment.customerName},\n\nThank you for shopping with Shared Soundz Music Store! Your payment of ${formattedAmount} is confirmed.\n\nOrder Reference: ${payment.reference}\nDelivery Destination: ${ord?.city ?? ""}, ${ord?.state ?? ""}, ${ord?.country ?? ""}\n\nOur technicians will inspect your order and send dispatch tracking details shortly.\n\nShared Soundz Musical Consult`,
+        kind: "order_confirmed",
+      });
+
+      await sendAndLogEmail(db, {
+        recipient: adminEmail,
+        subject: `New Paid Store Order: ${payment.customerName} (${payment.reference})`,
+        body: `A new Music Store order has been paid.\n\nCustomer: ${payment.customerName} (${payment.customerEmail})\nTotal: ${formattedAmount}\nReference: ${payment.reference}\nDelivery: ${ord?.address ?? ""}, ${ord?.city ?? ""}, ${ord?.country ?? ""}`,
+        kind: "admin_new_order",
+      });
+    }
+
+    return { alreadyVerified: false };
+  };
+
+  const app = new Elysia({ name: "shared-soundz-api" })
+    .use(
+      cors({
+        origin: true,
+        credentials: true,
+      }),
+    )
+    .use(
+      openapi({
+        path: "/openapi",
+        documentation: {
+          info: {
+            title: "Shared Soundz Musical Consult API",
+            version: "1.0.0",
+            description:
+              "Integrated Online Music Academy, Musical Instruments Store, Educator Recruitment, and Administrator Dashboard API.",
+          },
+        },
+      }),
+    )
+    .get("/healthz", () => ({
+      ok: true,
+      service: "shared-soundz",
+      timestamp: new Date().toISOString(),
+    }))
+
+    // Serve uploaded files (product images; CVs are admin-only via dedicated route)
+    .get("/uploads/products/:filename", async ({ params, status }) => {
+      const safe = basename(params.filename);
+      const fullPath = join(uploadRoot, "products", safe);
+      if (!existsSync(fullPath)) return status(404, { error: "File not found" });
+      return Bun.file(fullPath);
+    })
+
+    // -------------------------------------------------------------------------
+    // AUTHENTICATION (Admin & Student / Customer Account)
+    // -------------------------------------------------------------------------
+    .get("/api/auth/me", async ({ cookie }) => {
+      const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+      return { user };
+    })
+    .post(
+      "/api/auth/register",
+      async ({ body, cookie, status }) => {
+        const email = body.email.trim().toLowerCase();
+        const existing = await db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.email, email))
+          .limit(1);
+        if (existing.length > 0) {
+          return status(409, { error: "An account with this email already exists." });
+        }
+
+        const id = `usr_${crypto.randomUUID().slice(0, 12)}`;
+        const passwordHash = await Bun.password.hash(body.password, {
+          algorithm: "argon2id",
+        });
+        const now = new Date().toISOString();
+        await db.insert(users).values({
+          id,
+          name: body.name.trim(),
+          email,
+          passwordHash,
+          role: "student",
+          phone: body.phone?.trim() ?? "",
+          country: body.country?.trim() ?? "",
+          timezone: body.timezone?.trim() || "Africa/Lagos",
+          createdAt: now,
+        });
+
+        const session = await createSession(db, id);
+        cookie[SESSION_COOKIE_NAME]?.set({
+          value: session.token,
+          httpOnly: true,
+          sameSite: "lax",
+          path: "/",
+          maxAge: 14 * 86400,
+        });
+
+        return {
+          user: {
+            id,
+            name: body.name.trim(),
+            email,
+            role: "student",
+            phone: body.phone?.trim() ?? "",
+            country: body.country?.trim() ?? "",
+            timezone: body.timezone?.trim() || "Africa/Lagos",
+          },
+        };
+      },
+      {
+        body: t.Object({
+          name: t.String({ minLength: 2, maxLength: 120 }),
+          email: t.String({ format: "email" }),
+          password: t.String({ minLength: 8, maxLength: 128 }),
+          phone: t.Optional(t.String()),
+          country: t.Optional(t.String()),
+          timezone: t.Optional(t.String()),
+        }),
+      },
+    )
+    .post(
+      "/api/auth/login",
+      async ({ body, cookie, status }) => {
+        const email = body.email.trim().toLowerCase();
+        const rows = await db
+          .select()
+          .from(users)
+          .where(eq(users.email, email))
+          .limit(1);
+        const user = rows[0];
+        if (!user) {
+          return status(401, { error: "Invalid email or password." });
+        }
+
+        const valid = await Bun.password.verify(body.password, user.passwordHash);
+        if (!valid) {
+          return status(401, { error: "Invalid email or password." });
+        }
+
+        const session = await createSession(db, user.id);
+        cookie[SESSION_COOKIE_NAME]?.set({
+          value: session.token,
+          httpOnly: true,
+          sameSite: "lax",
+          path: "/",
+          maxAge: 14 * 86400,
+        });
+
+        return {
+          user: {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            role: user.role,
+            phone: user.phone,
+            country: user.country,
+            timezone: user.timezone,
+          },
+        };
+      },
+      {
+        body: t.Object({
+          email: t.String({ format: "email" }),
+          password: t.String({ minLength: 1 }),
+        }),
+      },
+    )
+    .post("/api/auth/logout", async ({ cookie }) => {
+      const token =
+        typeof cookie[SESSION_COOKIE_NAME]?.value === "string"
+          ? cookie[SESSION_COOKIE_NAME].value
+          : undefined;
+      await deleteSession(db, token);
+      cookie[SESSION_COOKIE_NAME]?.remove();
+      return { ok: true };
+    })
+
+    // -------------------------------------------------------------------------
+    // PUBLIC BOOTSTRAP, ACADEMY, STORE, CAREERS, CONTACT & AI ASSISTANT
+    // -------------------------------------------------------------------------
+    .get("/api/bootstrap", async () => {
+      const [settings, progRows, prodRows, faqRows, teacherRows] = await Promise.all([
+        getSettingsMap(db),
+        db
+          .select()
+          .from(programmes)
+          .where(eq(programmes.active, true))
+          .orderBy(asc(programmes.sortOrder)),
+        db
+          .select()
+          .from(products)
+          .where(eq(products.active, true))
+          .orderBy(desc(products.featured), asc(products.name)),
+        db
+          .select()
+          .from(faqs)
+          .where(eq(faqs.active, true))
+          .orderBy(asc(faqs.sortOrder)),
+        db.select().from(teachers).where(eq(teachers.active, true)),
+      ]);
+
+      return {
+        settings,
+        programmes: progRows.map(serializeProgramme),
+        products: prodRows.map(serializeProduct),
+        categories: PRODUCT_CATEGORIES,
+        shippingZones: SHIPPING_ZONES,
+        faqs: faqRows,
+        faculty: teacherRows.map((tr) => ({
+          id: tr.id,
+          fullName: tr.fullName,
+          country: tr.country,
+          instrumentSpecialisation: tr.instrumentSpecialisation,
+          qualifications: tr.qualifications,
+          biography: tr.biography,
+        })),
+      };
+    })
+
+    .get("/api/programmes", async () => {
+      const rows = await db
+        .select()
+        .from(programmes)
+        .where(eq(programmes.active, true))
+        .orderBy(asc(programmes.sortOrder));
+      return { programmes: rows.map(serializeProgramme) };
+    })
+
+    // Student Registration (unpaid by default — NEVER marked confirmed until payment verified)
+    .post(
+      "/api/registrations",
+      async ({ body, cookie, status }) => {
+        const progRows = await db
+          .select()
+          .from(programmes)
+          .where(eq(programmes.id, body.programmeId))
+          .limit(1);
+        const prog = progRows[0];
+        if (!prog || !prog.active) {
+          return status(404, { error: "Selected programme is not available." });
+        }
+
+        const currentUser = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+        const currency: Currency = body.currency === "USD" ? "USD" : "NGN";
+        const amount = currency === "USD" ? prog.feeUsd : prog.feeNgn;
+        const provider: PaymentProvider = "bachs";
+
+        const id = `reg_${crypto.randomUUID().slice(0, 12)}`;
+        const reference = generatePaymentReference("ACAD");
+        const now = new Date().toISOString();
+        const appUrl = (process.env.APP_URL ?? "http://localhost:5173").replace(/\/+$/, "");
+
+        let paymentInit;
+        try {
+          paymentInit = await paymentService.initializePayment({
+            reference,
+            amount,
+            currency,
+            email: body.email.trim().toLowerCase(),
+            customerName: body.fullName.trim(),
+            successUrl: `${appUrl}/academy/register?reference=${encodeURIComponent(reference)}&checkout=success`,
+            cancelUrl: `${appUrl}/academy/register?reference=${encodeURIComponent(reference)}&checkout=cancelled`,
+            metadata: {
+              shared_soundz_kind: "registration",
+              shared_soundz_entity_id: id,
+            },
+          });
+        } catch (err) {
+          if (err instanceof BachsApiError) {
+            return status(err.retryable ? 503 : 502, {
+              error:
+                "We could not start the payment session right now. Please try again shortly.",
+            });
+          }
+          throw err;
+        }
+
+        await db.insert(registrations).values({
+          id,
+          reference,
+          userId: currentUser?.id ?? null,
+          programmeId: prog.id,
+          instrument: prog.instrument,
+          tier: prog.tier,
+          fullName: body.fullName.trim(),
+          email: body.email.trim().toLowerCase(),
+          phone: body.phone.trim(),
+          country: body.country.trim(),
+          timezone: body.timezone.trim(),
+          previousExperience: body.previousExperience.trim(),
+          preferredDays: body.preferredDays.trim(),
+          preferredTime: body.preferredTime.trim(),
+          additionalInfo: body.additionalInfo?.trim() ?? "",
+          currency,
+          amount,
+          paymentStatus: "pending",
+          enrolmentStatus: "awaiting_payment",
+          createdAt: now,
+          updatedAt: now,
+        });
+
+        await db.insert(payments).values({
+          id: `pay_${crypto.randomUUID().slice(0, 12)}`,
+          reference,
+          kind: "registration",
+          entityId: id,
+          provider,
+          providerCheckoutId: paymentInit.checkoutId ?? "",
+          currency,
+          amount,
+          status: "pending",
+          customerEmail: body.email.trim().toLowerCase(),
+          customerName: body.fullName.trim(),
+          metadata: JSON.stringify({
+            programmeTitle: prog.title,
+            instrument: prog.instrument,
+            tier: prog.tier,
+          }),
+          createdAt: now,
+        });
+
+        return {
+          registrationId: id,
+          reference,
+          programmeTitle: prog.title,
+          currency,
+          amount,
+          paymentStatus: "pending",
+          enrolmentStatus: "awaiting_payment",
+          payment: paymentInit,
+        };
+      },
+      {
+        body: t.Object({
+          programmeId: t.String({ minLength: 1 }),
+          fullName: t.String({ minLength: 2, maxLength: 120 }),
+          email: t.String({ format: "email" }),
+          phone: t.String({ minLength: 6, maxLength: 40 }),
+          country: t.String({ minLength: 2, maxLength: 80 }),
+          timezone: t.String({ minLength: 2, maxLength: 80 }),
+          previousExperience: t.String({ minLength: 2, maxLength: 100 }),
+          preferredDays: t.String({ minLength: 2, maxLength: 120 }),
+          preferredTime: t.String({ minLength: 2, maxLength: 120 }),
+          additionalInfo: t.Optional(t.String({ maxLength: 1000 })),
+          currency: t.Union([t.Literal("NGN"), t.Literal("USD")]),
+          paymentProvider: t.Optional(t.Literal("bachs")),
+        }),
+      },
+    )
+
+    // Store Products
+    .get("/api/products", async ({ query }) => {
+      const rows = await db
+        .select()
+        .from(products)
+        .where(eq(products.active, true))
+        .orderBy(desc(products.featured), asc(products.name));
+
+      let list = rows.map(serializeProduct);
+      if (query.category && query.category !== "all") {
+        list = list.filter((p) => p.category === query.category);
+      }
+      if (query.search) {
+        const q = query.search.toLowerCase();
+        list = list.filter(
+          (p) =>
+            p.name.toLowerCase().includes(q) ||
+            p.description.toLowerCase().includes(q) ||
+            p.category.toLowerCase().includes(q),
+        );
+      }
+      return { products: list, categories: PRODUCT_CATEGORIES };
+    })
+
+    // Store Checkout Order (unpaid until verified)
+    .post(
+      "/api/orders",
+      async ({ body, cookie, status }) => {
+        if (body.items.length === 0) {
+          return status(400, { error: "Your cart is empty." });
+        }
+
+        const currency: Currency = body.currency === "USD" ? "USD" : "NGN";
+        const provider: PaymentProvider = "bachs";
+        const zone = getShippingZone(body.shippingZone);
+        const shippingFee = currency === "USD" ? zone.feeUsd : zone.feeNgn;
+
+        const allProducts = await db
+          .select()
+          .from(products)
+          .where(eq(products.active, true));
+        const byId = new Map(allProducts.map((p) => [p.id, p]));
+
+        let subtotal = 0;
+        const resolvedItems: Array<{
+          productId: string;
+          name: string;
+          quantity: number;
+          unitPrice: number;
+        }> = [];
+
+        for (const item of body.items) {
+          const prod = byId.get(item.productId);
+          if (!prod) {
+            return status(404, { error: `Product ${item.productId} is no longer available.` });
+          }
+          if (prod.stock < item.quantity) {
+            return status(400, {
+              error: `Only ${prod.stock} unit(s) of "${prod.name}" currently in stock.`,
+            });
+          }
+          const unitPrice = currency === "USD" ? prod.priceUsd : prod.priceNgn;
+          subtotal += unitPrice * item.quantity;
+          resolvedItems.push({
+            productId: prod.id,
+            name: prod.name,
+            quantity: item.quantity,
+            unitPrice,
+          });
+        }
+
+        const total = subtotal + shippingFee;
+        const currentUser = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+        const id = `ord_${crypto.randomUUID().slice(0, 12)}`;
+        const reference = generatePaymentReference("STOR");
+        const now = new Date().toISOString();
+        const appUrl = (process.env.APP_URL ?? "http://localhost:5173").replace(/\/+$/, "");
+
+        let paymentInit;
+        try {
+          paymentInit = await paymentService.initializePayment({
+            reference,
+            amount: total,
+            currency,
+            email: body.email.trim().toLowerCase(),
+            customerName: body.customerName.trim(),
+            successUrl: `${appUrl}/store/cart?reference=${encodeURIComponent(reference)}&checkout=success`,
+            cancelUrl: `${appUrl}/store/cart?reference=${encodeURIComponent(reference)}&checkout=cancelled`,
+            metadata: {
+              shared_soundz_kind: "order",
+              shared_soundz_entity_id: id,
+            },
+          });
+        } catch (err) {
+          if (err instanceof BachsApiError) {
+            return status(err.retryable ? 503 : 502, {
+              error:
+                "We could not start the payment session right now. Please try again shortly.",
+            });
+          }
+          throw err;
+        }
+
+        await db.insert(orders).values({
+          id,
+          reference,
+          userId: currentUser?.id ?? null,
+          customerName: body.customerName.trim(),
+          email: body.email.trim().toLowerCase(),
+          phone: body.phone.trim(),
+          address: body.address.trim(),
+          city: body.city.trim(),
+          state: body.state.trim(),
+          country: body.country.trim(),
+          shippingZone: zone.id,
+          shippingFee,
+          subtotal,
+          total,
+          currency,
+          items: JSON.stringify(resolvedItems),
+          paymentStatus: "pending",
+          orderStatus: "awaiting_payment",
+          createdAt: now,
+          updatedAt: now,
+        });
+
+        await db.insert(payments).values({
+          id: `pay_${crypto.randomUUID().slice(0, 12)}`,
+          reference,
+          kind: "order",
+          entityId: id,
+          provider,
+          providerCheckoutId: paymentInit.checkoutId ?? "",
+          currency,
+          amount: total,
+          status: "pending",
+          customerEmail: body.email.trim().toLowerCase(),
+          customerName: body.customerName.trim(),
+          metadata: JSON.stringify({
+            itemCount: resolvedItems.reduce((acc, i) => acc + i.quantity, 0),
+            shippingZone: zone.label,
+          }),
+          createdAt: now,
+        });
+
+        return {
+          orderId: id,
+          reference,
+          currency,
+          subtotal,
+          shippingFee,
+          total,
+          paymentStatus: "pending",
+          orderStatus: "awaiting_payment",
+          payment: paymentInit,
+        };
+      },
+      {
+        body: t.Object({
+          customerName: t.String({ minLength: 2, maxLength: 120 }),
+          email: t.String({ format: "email" }),
+          phone: t.String({ minLength: 6, maxLength: 40 }),
+          address: t.String({ minLength: 4, maxLength: 240 }),
+          city: t.String({ minLength: 2, maxLength: 80 }),
+          state: t.String({ minLength: 2, maxLength: 80 }),
+          country: t.String({ minLength: 2, maxLength: 80 }),
+          shippingZone: t.String({ minLength: 2 }),
+          currency: t.Union([t.Literal("NGN"), t.Literal("USD")]),
+          paymentProvider: t.Optional(t.Literal("bachs")),
+          items: t.Array(
+            t.Object({
+              productId: t.String({ minLength: 1 }),
+              quantity: t.Integer({ minimum: 1, maximum: 20 }),
+            }),
+          ),
+        }),
+      },
+    )
+
+    // Verify Payment (idempotent; ONLY verified payments confirm enrolment/order)
+    .post(
+      "/api/payments/verify",
+      async ({ body, status }) => {
+        const payRows = await db
+          .select()
+          .from(payments)
+          .where(eq(payments.reference, body.reference))
+          .limit(1);
+        const payment = payRows[0];
+        if (!payment) {
+          return status(404, { error: "Payment reference not found." });
+        }
+
+        if (payment.status === "paid") {
+          const details = await buildPaymentDetails(payment);
+          return {
+            ok: true,
+            status: "paid",
+            reference: payment.reference,
+            gatewayReference: payment.gatewayReference,
+            kind: payment.kind,
+            amount: payment.amount,
+            currency: payment.currency,
+            alreadyVerified: true,
+            details,
+          };
+        }
+
+        let result;
+        try {
+          result = await paymentService.verifyPayment({
+            reference: payment.reference,
+            providerCheckoutId: payment.providerCheckoutId,
+            expectedAmount: payment.amount,
+            expectedCurrency: payment.currency as Currency,
+            sandboxOutcome: body.sandboxOutcome,
+          });
+        } catch (err) {
+          if (err instanceof BachsApiError) {
+            return status(err.retryable ? 503 : 502, {
+              ok: false,
+              status: "pending",
+              reference: payment.reference,
+              error:
+                "We could not reach the payment gateway to confirm this transaction yet. Please try again in a moment.",
+            });
+          }
+          throw err;
+        }
+
+        if (result.pending) {
+          return status(202, {
+            ok: false,
+            status: "pending",
+            reference: payment.reference,
+            error:
+              result.reason ??
+              "Payment is still being confirmed. Please check again shortly.",
+          });
+        }
+
+        if (!result.verified) {
+          await markPaymentFailed(payment);
+          return status(402, {
+            ok: false,
+            status: "failed",
+            reference: payment.reference,
+            error:
+              result.reason ??
+              "Payment could not be verified. Your registration/order remains unpaid.",
+          });
+        }
+
+        const { alreadyVerified } = await fulfillVerifiedPayment(
+          payment,
+          result.gatewayReference,
+        );
+        const details = await buildPaymentDetails(payment);
+
+        return {
+          ok: true,
+          status: "paid",
+          reference: payment.reference,
+          gatewayReference: result.gatewayReference,
+          kind: payment.kind,
+          amount: payment.amount,
+          currency: payment.currency,
+          alreadyVerified,
+          details,
+        };
+      },
+      {
+        body: t.Object({
+          reference: t.String({ minLength: 4 }),
+          sandboxOutcome: t.Optional(t.Union([t.Literal("paid"), t.Literal("failed")])),
+        }),
+      },
+    )
+
+    // Bachs Webhook Reconciliation (HMAC-SHA256 verified, idempotent)
+    .post("/api/payments/webhooks/bachs", async ({ request, status }) => {
+      const webhookSecret = paymentService.getWebhookSecret();
+      if (!webhookSecret) {
+        return status(503, { error: "Bachs webhook signing secret is not configured." });
+      }
+
+      const rawBody = await request.text();
+      const verified = verifyBachsWebhookSignature({
+        rawBody,
+        secret: webhookSecret,
+        signatureHeader: request.headers.get("x-bachs-signature"),
+        timestampHeader: request.headers.get("x-bachs-timestamp"),
+      });
+      if (!verified) {
+        return status(401, { error: "Invalid Bachs webhook signature." });
+      }
+
+      let payload: unknown;
+      try {
+        payload = JSON.parse(rawBody);
+      } catch {
+        return status(400, { error: "Invalid JSON webhook payload." });
+      }
+
+      const rawEventId =
+        payload && typeof payload === "object" && "id" in payload && typeof payload.id === "string"
+          ? payload.id
+          : null;
+      const rawEventType =
+        payload &&
+        typeof payload === "object" &&
+        "type" in payload &&
+        typeof payload.type === "string"
+          ? payload.type
+          : "unknown";
+
+      if (rawEventId) {
+        const existingEvent = await db
+          .select({ eventId: paymentWebhookEvents.eventId })
+          .from(paymentWebhookEvents)
+          .where(eq(paymentWebhookEvents.eventId, rawEventId))
+          .limit(1);
+        if (existingEvent.length > 0) {
+          return { status: "duplicate" as const };
+        }
+      }
+
+      const recordEvent = async (eventId: string, eventType: string, paymentReference = "") => {
+        await db
+          .insert(paymentWebhookEvents)
+          .values({
+            eventId,
+            provider: "bachs",
+            eventType,
+            paymentReference,
+            createdAt: new Date().toISOString(),
+          })
+          .onConflictDoNothing();
+      };
+
+      const collectionSucceeded = parseBachsCollectionSucceededEvent(payload);
+      if (collectionSucceeded) {
+        const payment = await findPaymentByCheckoutOrReference({
+          providerCheckoutId: collectionSucceeded.providerCheckoutId,
+          reference: collectionSucceeded.reference,
+        });
+        if (!payment) {
+          await recordEvent(collectionSucceeded.eventId, "collection.succeeded");
+          return { status: "ignored" as const };
+        }
+        const expectedMinor = Math.round(payment.amount * 100);
+        if (
+          collectionSucceeded.currency !== payment.currency ||
+          collectionSucceeded.amountMinor < expectedMinor
+        ) {
+          return status(422, { error: "Webhook amount or currency mismatch." });
+        }
+
+        await fulfillVerifiedPayment(payment, collectionSucceeded.providerChargeId);
+        await recordEvent(
+          collectionSucceeded.eventId,
+          "collection.succeeded",
+          payment.reference,
+        );
+        return { status: "applied" as const };
+      }
+
+      const checkoutCompleted = parseBachsCheckoutCompletedEvent(payload);
+      if (checkoutCompleted) {
+        if (!checkoutCompleted.paymentPaid) {
+          await recordEvent(checkoutCompleted.eventId, "checkout.completed");
+          return { status: "ignored" as const };
+        }
+        const payment = await findPaymentByCheckoutOrReference({
+          providerCheckoutId: checkoutCompleted.providerCheckoutId,
+          reference: checkoutCompleted.reference,
+        });
+        if (!payment) {
+          await recordEvent(checkoutCompleted.eventId, "checkout.completed");
+          return { status: "ignored" as const };
+        }
+        const expectedMinor = Math.round(payment.amount * 100);
+        if (
+          (checkoutCompleted.currency !== null &&
+            checkoutCompleted.currency !== payment.currency) ||
+          (checkoutCompleted.amountMinor !== null &&
+            checkoutCompleted.amountMinor < expectedMinor)
+        ) {
+          return status(422, { error: "Webhook amount or currency mismatch." });
+        }
+
+        await fulfillVerifiedPayment(
+          payment,
+          checkoutCompleted.providerChargeId ?? checkoutCompleted.providerCheckoutId,
+        );
+        await recordEvent(
+          checkoutCompleted.eventId,
+          "checkout.completed",
+          payment.reference,
+        );
+        return { status: "applied" as const };
+      }
+
+      const collectionFailed = parseBachsCollectionFailedEvent(payload);
+      if (collectionFailed) {
+        const payment = await findPaymentByCheckoutOrReference({
+          providerCheckoutId: collectionFailed.providerCheckoutId,
+          reference: collectionFailed.reference,
+        });
+        if (payment) {
+          await markPaymentFailed(payment);
+        }
+        await recordEvent(
+          collectionFailed.eventId,
+          "collection.failed",
+          payment?.reference ?? "",
+        );
+        return { status: payment ? ("applied" as const) : ("ignored" as const) };
+      }
+
+      const refundPaid = parseBachsRefundPaidEvent(payload);
+      if (refundPaid) {
+        const payRows = await db
+          .select()
+          .from(payments)
+          .where(eq(payments.gatewayReference, refundPaid.providerChargeId))
+          .limit(1);
+        const payment = payRows[0];
+        if (payment && payment.status === "paid") {
+          const now = new Date().toISOString();
+          await db
+            .update(payments)
+            .set({ status: "refunded" })
+            .where(eq(payments.id, payment.id));
+          if (payment.kind === "registration") {
+            await db
+              .update(registrations)
+              .set({ paymentStatus: "refunded", updatedAt: now })
+              .where(eq(registrations.id, payment.entityId));
+          } else if (payment.kind === "order") {
+            await db
+              .update(orders)
+              .set({ paymentStatus: "refunded", updatedAt: now })
+              .where(eq(orders.id, payment.entityId));
+          }
+          await recordEvent(refundPaid.eventId, "refund.paid", payment.reference);
+          return { status: "applied" as const };
+        }
+        await recordEvent(refundPaid.eventId, "refund.paid");
+        return { status: "ignored" as const };
+      }
+
+      if (rawEventId) {
+        await recordEvent(rawEventId, rawEventType);
+      }
+      return { status: "ignored" as const };
+    })
+
+    // Careers: Teacher Application with CV Upload
+    .post(
+      "/api/careers/applications",
+      async ({ body, status }) => {
+        if (!body.cv || !(body.cv instanceof File)) {
+          return status(400, { error: "Please upload your CV (PDF, DOC, or DOCX)." });
+        }
+
+        let uploaded: { relativeUrl: string; filename: string };
+        try {
+          uploaded = await saveUploadedFile(body.cv, "cv");
+        } catch (err) {
+          return status(400, {
+            error: err instanceof Error ? err.message : "Invalid CV file.",
+          });
+        }
+
+        const id = `app_${crypto.randomUUID().slice(0, 12)}`;
+        const now = new Date().toISOString();
+
+        await db.insert(teacherApplications).values({
+          id,
+          fullName: body.fullName.trim(),
+          email: body.email.trim().toLowerCase(),
+          phone: body.phone.trim(),
+          country: body.country.trim(),
+          instrumentSpecialisation: body.instrumentSpecialisation.trim(),
+          teachingExperience: body.teachingExperience.trim(),
+          educationalQualifications: body.educationalQualifications.trim(),
+          musicCertifications: body.musicCertifications.trim(),
+          biography: body.biography.trim(),
+          cvUrl: uploaded.relativeUrl,
+          cvFilename: uploaded.filename,
+          portfolioUrl: body.portfolioUrl?.trim() ?? "",
+          status: "submitted",
+          createdAt: now,
+          updatedAt: now,
+        });
+
+        await sendAndLogEmail(db, {
+          recipient: body.email.trim().toLowerCase(),
+          subject: "Application Received — Shared Soundz Musical Consult Teaching Team",
+          body: `Dear ${body.fullName.trim()},\n\nThank you for applying to join the Shared Soundz Musical Consult teaching team (${body.instrumentSpecialisation.trim()}).\n\nWe have received your application and CV (${uploaded.filename}). Our recruitment team reviews all applications carefully and will contact shortlisted educators to schedule a brief teaching demonstration and interview.\n\nWarm regards,\nShared Soundz Musical Consult`,
+          kind: "teacher_application_ack",
+        });
+
+        await sendAndLogEmail(db, {
+          recipient: getAdminNotificationEmail(),
+          subject: `New Educator Application: ${body.fullName.trim()} (${body.instrumentSpecialisation.trim()})`,
+          body: `A new music educator has applied.\n\nApplicant: ${body.fullName.trim()} (${body.email.trim()})\nCountry: ${body.country.trim()}\nSpecialisation: ${body.instrumentSpecialisation.trim()}\nCV: ${uploaded.filename}\n\nReview and download CV in the Administrator Dashboard.`,
+          kind: "admin_new_application",
+        });
+
+        return {
+          ok: true,
+          applicationId: id,
+          message:
+            "Application submitted! An acknowledgement email has been sent to your inbox.",
+        };
+      },
+      {
+        body: t.Object({
+          fullName: t.String({ minLength: 2, maxLength: 120 }),
+          email: t.String({ format: "email" }),
+          phone: t.String({ minLength: 6, maxLength: 40 }),
+          country: t.String({ minLength: 2, maxLength: 80 }),
+          instrumentSpecialisation: t.String({ minLength: 2, maxLength: 120 }),
+          teachingExperience: t.String({ minLength: 2, maxLength: 200 }),
+          educationalQualifications: t.String({ minLength: 2, maxLength: 300 }),
+          musicCertifications: t.String({ minLength: 2, maxLength: 300 }),
+          biography: t.String({ minLength: 20, maxLength: 2500 }),
+          portfolioUrl: t.Optional(t.String({ maxLength: 400 })),
+          cv: t.File(),
+        }),
+      },
+    )
+
+    // Contact Enquiry (with honeypot spam check)
+    .post(
+      "/api/enquiries",
+      async ({ body }) => {
+        if (body.website && body.website.trim().length > 0) {
+          // Honeypot triggered — silently accept to deter bots
+          return { ok: true, id: "ignored" };
+        }
+        const id = `enq_${crypto.randomUUID().slice(0, 12)}`;
+        const now = new Date().toISOString();
+
+        await db.insert(enquiries).values({
+          id,
+          fullName: body.fullName.trim(),
+          email: body.email.trim().toLowerCase(),
+          phone: body.phone?.trim() ?? "",
+          subject: body.subject.trim(),
+          message: body.message.trim(),
+          status: "new",
+          createdAt: now,
+        });
+
+        await sendAndLogEmail(db, {
+          recipient: getAdminNotificationEmail(),
+          subject: `New Website Enquiry: ${body.subject.trim()}`,
+          body: `From: ${body.fullName.trim()} (${body.email.trim()}, ${body.phone?.trim() || "No phone"})\n\n${body.message.trim()}`,
+          kind: "admin_new_enquiry",
+        });
+
+        return { ok: true, id };
+      },
+      {
+        body: t.Object({
+          fullName: t.String({ minLength: 2, maxLength: 120 }),
+          email: t.String({ format: "email" }),
+          phone: t.Optional(t.String({ maxLength: 40 })),
+          subject: t.String({ minLength: 2, maxLength: 160 }),
+          message: t.String({ minLength: 10, maxLength: 3000 }),
+          website: t.Optional(t.String()),
+        }),
+      },
+    )
+
+    // Grounded AI Assistant
+    .post(
+      "/api/assistant/chat",
+      async ({ body }) => {
+        const [settings, progRows, prodRows, faqRows] = await Promise.all([
+          getSettingsMap(db),
+          db.select().from(programmes).where(eq(programmes.active, true)),
+          db.select().from(products).where(eq(products.active, true)),
+          db.select().from(faqs).where(eq(faqs.active, true)),
+        ]);
+
+        const reply = answerFromKnowledgeBase(body.message, {
+          programmes: progRows.map((p) => ({
+            instrument: p.instrument,
+            tier: p.tier,
+            title: p.title,
+            overview: p.overview,
+            duration: p.duration,
+            lessonFrequency: p.lessonFrequency,
+            classFormat: p.classFormat,
+            feeNgn: p.feeNgn,
+            feeUsd: p.feeUsd,
+          })),
+          products: prodRows.map((p) => ({
+            name: p.name,
+            category: p.category,
+            priceNgn: p.priceNgn,
+            priceUsd: p.priceUsd,
+            stock: p.stock,
+          })),
+          faqs: faqRows.map((f) => ({
+            question: f.question,
+            answer: f.answer,
+            category: f.category,
+          })),
+          settings: {
+            businessEmail: settings.businessEmail ?? "hello@sharedsoundz.com",
+            whatsappNumber: settings.whatsappNumber ?? "+2348012345678",
+            location: settings.location ?? "Lagos, Nigeria & Global Diaspora",
+            shippingPolicy: settings.shippingPolicy ?? "",
+            paymentInfo: settings.paymentInfo ?? "",
+            careersSummary: settings.careersSummary ?? "",
+          },
+        });
+
+        return reply;
+      },
+      {
+        body: t.Object({
+          message: t.String({ minLength: 1, maxLength: 800 }),
+        }),
+      },
+    )
+
+    // Customer / Student Account Overview (with enrolment timetable, class timeline & Meet links)
+    .get("/api/account/overview", async ({ cookie, status }) => {
+      const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+      if (!user) return status(401, { error: "Please sign in to view your account." });
+
+      const [myRegs, myOrders, allProgs, allTeachers] = await Promise.all([
+        db
+          .select()
+          .from(registrations)
+          .where(eq(registrations.email, user.email))
+          .orderBy(desc(registrations.createdAt)),
+        db
+          .select()
+          .from(orders)
+          .where(eq(orders.email, user.email))
+          .orderBy(desc(orders.createdAt)),
+        db.select().from(programmes),
+        db.select().from(teachers),
+      ]);
+
+      const progById = new Map(allProgs.map((p) => [p.id, p]));
+      const teacherById = new Map(allTeachers.map((tr) => [tr.id, tr]));
+
+      const enrichedRegs = await Promise.all(
+        myRegs.map(async (reg) => {
+          const prog = progById.get(reg.programmeId);
+          const teacher = reg.assignedTeacherId
+            ? teacherById.get(reg.assignedTeacherId)
+            : allTeachers.find((tr) =>
+                tr.instrumentSpecialisation.toLowerCase().includes(reg.instrument.toLowerCase()),
+              );
+          const sessionList = await ensureSessionsForRegistration(db, reg, prog);
+          const first = sessionList[0];
+          const last = sessionList[sessionList.length - 1];
+
+          return {
+            ...reg,
+            programmeTitle: prog?.title ?? `Online ${reg.instrument} — ${reg.tier}`,
+            programmeDuration: prog?.duration ?? "12 Weeks (1 Term)",
+            lessonFrequency: prog?.lessonFrequency ?? "2 sessions per week (45 mins each)",
+            classFormat: prog?.classFormat ?? "Live 1-on-1 online video lessons (Google Meet)",
+            assignedTeacher: teacher
+              ? {
+                  fullName: teacher.fullName,
+                  qualifications: teacher.qualifications,
+                  country: teacher.country,
+                }
+              : null,
+            termStart: first?.scheduledStart ?? reg.createdAt,
+            termEnd: last?.scheduledEnd ?? reg.createdAt,
+            allottedMinutes: first?.allottedMinutes ?? 45,
+            sessions: sessionList,
+          };
+        }),
+      );
+
+      return {
+        user,
+        registrations: enrichedRegs,
+        orders: myOrders.map((o) => ({
+          ...o,
+          items: JSON.parse(o.items),
+        })),
+      };
+    })
+
+    // Student ticks or unticks a class session as completed on their timeline
+    .patch(
+      "/api/account/sessions/:id/toggle",
+      async ({ params, body, cookie, status }) => {
+        const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+        if (!user) return status(401, { error: "Please sign in first." });
+
+        const rows = await db
+          .select()
+          .from(lessonSessions)
+          .where(eq(lessonSessions.id, params.id))
+          .limit(1);
+        const session = rows[0];
+        if (!session) return status(404, { error: "Class session not found." });
+
+        const regRows = await db
+          .select()
+          .from(registrations)
+          .where(eq(registrations.id, session.registrationId))
+          .limit(1);
+        const reg = regRows[0];
+        if (!reg || (reg.email !== user.email && user.role !== "admin")) {
+          return status(403, { error: "You can only update your own lesson timeline." });
+        }
+
+        const now = new Date().toISOString();
+        const done = body.completed;
+        await db
+          .update(lessonSessions)
+          .set({
+            studentMarkedDone: done,
+            studentMarkedAt: done ? now : null,
+            updatedAt: now,
+          })
+          .where(eq(lessonSessions.id, session.id));
+
+        return {
+          ok: true,
+          id: session.id,
+          studentMarkedDone: done,
+          studentMarkedAt: done ? now : null,
+        };
+      },
+      {
+        body: t.Object({
+          completed: t.Boolean(),
+        }),
+      },
+    )
+
+    // Track student joining Google Meet for a class session
+    .post("/api/account/sessions/:id/join", async ({ params, cookie, status }) => {
+      const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+      if (!user) return status(401, { error: "Please sign in first." });
+
+      const rows = await db
+        .select()
+        .from(lessonSessions)
+        .where(eq(lessonSessions.id, params.id))
+        .limit(1);
+      const session = rows[0];
+      if (!session) return status(404, { error: "Class session not found." });
+
+      const regRows = await db
+        .select()
+        .from(registrations)
+        .where(eq(registrations.id, session.registrationId))
+        .limit(1);
+      const reg = regRows[0];
+      if (!reg || (reg.email !== user.email && user.role !== "admin")) {
+        return status(403, { error: "Access denied for this lesson room." });
+      }
+
+      const now = new Date().toISOString();
+      const nextStatus =
+        session.meetVerificationStatus === "verified" ? "verified" : "in_progress";
+      const joinedAt = session.meetJoinedAt ?? now;
+
+      await db
+        .update(lessonSessions)
+        .set({
+          meetJoinedAt: joinedAt,
+          meetVerificationStatus: nextStatus,
+          updatedAt: now,
+        })
+        .where(eq(lessonSessions.id, session.id));
+
+      return {
+        ok: true,
+        meetUrl: session.meetUrl,
+        meetJoinedAt: joinedAt,
+        meetVerificationStatus: nextStatus,
+      };
+    })
+
+    // Sync Google Meet duration record (live Workspace API or tracked telemetry)
+    .post("/api/account/sessions/:id/sync-meet", async ({ params, cookie, status }) => {
+      const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+      if (!user) return status(401, { error: "Please sign in first." });
+
+      const rows = await db
+        .select()
+        .from(lessonSessions)
+        .where(eq(lessonSessions.id, params.id))
+        .limit(1);
+      const session = rows[0];
+      if (!session) return status(404, { error: "Class session not found." });
+
+      const regRows = await db
+        .select()
+        .from(registrations)
+        .where(eq(registrations.id, session.registrationId))
+        .limit(1);
+      const reg = regRows[0];
+      if (!reg || (reg.email !== user.email && user.role !== "admin")) {
+        return status(403, { error: "Access denied for this lesson session." });
+      }
+
+      const synced = await syncGoogleMeetSessionDuration(session);
+      const now = new Date().toISOString();
+
+      await db
+        .update(lessonSessions)
+        .set({
+          meetVerifiedMinutes: synced.meetVerifiedMinutes,
+          meetVerificationStatus: synced.meetVerificationStatus,
+          updatedAt: now,
+        })
+        .where(eq(lessonSessions.id, session.id));
+
+      return {
+        ok: true,
+        ...synced,
+      };
+    })
+
+    // -------------------------------------------------------------------------
+    // ADMINISTRATOR DASHBOARD API (Strict Admin Role Guard)
+    // -------------------------------------------------------------------------
+    .group("/api/admin", (admin) =>
+      admin
+        .derive(async ({ cookie }) => {
+          const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+          return { adminUser: user?.role === "admin" ? user : null };
+        })
+        .onBeforeHandle(({ adminUser, status }) => {
+          if (!adminUser) {
+            return status(403, { error: "Administrator access required." });
+          }
+        })
+
+        // Dashboard Overview
+        .get("/overview", async () => {
+          const [
+            allRegs,
+            allOrders,
+            allPayments,
+            allApps,
+            allEnquiries,
+            allProducts,
+            allTeachers,
+            allEmails,
+          ] = await Promise.all([
+            db.select().from(registrations).orderBy(desc(registrations.createdAt)),
+            db.select().from(orders).orderBy(desc(orders.createdAt)),
+            db.select().from(payments).orderBy(desc(payments.createdAt)),
+            db
+              .select()
+              .from(teacherApplications)
+              .orderBy(desc(teacherApplications.createdAt)),
+            db.select().from(enquiries).orderBy(desc(enquiries.createdAt)),
+            db.select().from(products),
+            db.select().from(teachers),
+            db.select().from(emailLogs).orderBy(desc(emailLogs.createdAt)).limit(25),
+          ]);
+
+          const paidPayments = allPayments.filter((p) => p.status === "paid");
+          const revenueNgn = paidPayments
+            .filter((p) => p.currency === "NGN")
+            .reduce((s, p) => s + p.amount, 0);
+          const revenueUsd = paidPayments
+            .filter((p) => p.currency === "USD")
+            .reduce((s, p) => s + p.amount, 0);
+
+          return {
+            metrics: {
+              totalRegistrations: allRegs.length,
+              confirmedEnrolments: allRegs.filter((r) => r.paymentStatus === "paid").length,
+              unpaidRegistrations: allRegs.filter((r) => r.paymentStatus !== "paid").length,
+              totalOrders: allOrders.length,
+              paidOrders: allOrders.filter((o) => o.paymentStatus === "paid").length,
+              lowStockProducts: allProducts.filter((p) => p.stock <= 3).length,
+              pendingApplications: allApps.filter((a) => a.status === "submitted").length,
+              approvedTeachers: allTeachers.filter((tr) => tr.active).length,
+              unreadEnquiries: allEnquiries.filter((e) => e.status === "new").length,
+              revenueNgn,
+              revenueUsd,
+            },
+            recentRegistrations: allRegs.slice(0, 6),
+            recentOrders: allOrders.slice(0, 6),
+            recentApplications: allApps.slice(0, 6),
+            recentEmails: allEmails,
+          };
+        })
+
+        // Academy Management
+        .get("/programmes", async () => {
+          const [rows, regRows] = await Promise.all([
+            db.select().from(programmes).orderBy(asc(programmes.sortOrder)),
+            db.select({ programmeId: registrations.programmeId }).from(registrations),
+          ]);
+          const countMap = new Map<string, number>();
+          for (const r of regRows) {
+            countMap.set(r.programmeId, (countMap.get(r.programmeId) ?? 0) + 1);
+          }
+          return {
+            programmes: rows.map((row) => ({
+              ...serializeProgramme(row),
+              enrolledCount: countMap.get(row.id) ?? 0,
+            })),
+          };
+        })
+        .post(
+          "/programmes",
+          async ({ body }) => {
+            const now = new Date().toISOString();
+            const existing = await db.select({ sortOrder: programmes.sortOrder }).from(programmes);
+            const maxOrder = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
+            const id = `prog_${crypto.randomUUID().slice(0, 10)}`;
+            const slug = `${slugify(body.title)}-${id.slice(-4)}`;
+
+            await db.insert(programmes).values({
+              id,
+              slug,
+              instrument: body.instrument.trim().toLowerCase(),
+              tier: body.tier.trim().toLowerCase(),
+              title: body.title.trim(),
+              overview: body.overview.trim(),
+              learningObjectives: JSON.stringify(body.learningObjectives),
+              duration: body.duration.trim(),
+              lessonFrequency: body.lessonFrequency.trim(),
+              classFormat: body.classFormat.trim(),
+              benefits: JSON.stringify(body.benefits),
+              requirements: JSON.stringify(body.requirements),
+              feeNgn: body.feeNgn,
+              feeUsd: body.feeUsd,
+              active: body.active,
+              sortOrder: maxOrder + 1,
+              updatedAt: now,
+            });
+
+            const [created] = await db
+              .select()
+              .from(programmes)
+              .where(eq(programmes.id, id));
+            return {
+              programme: created ? { ...serializeProgramme(created), enrolledCount: 0 } : null,
+            };
+          },
+          {
+            body: t.Object({
+              instrument: t.String({ minLength: 2, maxLength: 40 }),
+              tier: t.String({ minLength: 2, maxLength: 40 }),
+              title: t.String({ minLength: 2, maxLength: 140 }),
+              overview: t.String({ minLength: 10, maxLength: 2000 }),
+              learningObjectives: t.Array(t.String()),
+              duration: t.String({ minLength: 2, maxLength: 80 }),
+              lessonFrequency: t.String({ minLength: 2, maxLength: 120 }),
+              classFormat: t.String({ minLength: 2, maxLength: 160 }),
+              benefits: t.Array(t.String()),
+              requirements: t.Array(t.String()),
+              feeNgn: t.Integer({ minimum: 0 }),
+              feeUsd: t.Integer({ minimum: 0 }),
+              active: t.Boolean(),
+            }),
+          },
+        )
+        .put(
+          "/programmes/:id",
+          async ({ params, body, status }) => {
+            const now = new Date().toISOString();
+            const existing = await db
+              .select({ id: programmes.id })
+              .from(programmes)
+              .where(eq(programmes.id, params.id))
+              .limit(1);
+            if (existing.length === 0) return status(404, { error: "Programme not found." });
+
+            await db
+              .update(programmes)
+              .set({
+                ...(body.instrument ? { instrument: body.instrument.trim().toLowerCase() } : {}),
+                ...(body.tier ? { tier: body.tier.trim().toLowerCase() } : {}),
+                title: body.title.trim(),
+                overview: body.overview.trim(),
+                learningObjectives: JSON.stringify(body.learningObjectives),
+                duration: body.duration.trim(),
+                lessonFrequency: body.lessonFrequency.trim(),
+                classFormat: body.classFormat.trim(),
+                benefits: JSON.stringify(body.benefits),
+                requirements: JSON.stringify(body.requirements),
+                feeNgn: body.feeNgn,
+                feeUsd: body.feeUsd,
+                active: body.active,
+                updatedAt: now,
+              })
+              .where(eq(programmes.id, params.id));
+
+            const [updated] = await db
+              .select()
+              .from(programmes)
+              .where(eq(programmes.id, params.id));
+            return { programme: updated ? serializeProgramme(updated) : null };
+          },
+          {
+            body: t.Object({
+              instrument: t.Optional(t.String({ minLength: 2, maxLength: 40 })),
+              tier: t.Optional(t.String({ minLength: 2, maxLength: 40 })),
+              title: t.String({ minLength: 2 }),
+              overview: t.String({ minLength: 10 }),
+              learningObjectives: t.Array(t.String()),
+              duration: t.String({ minLength: 2 }),
+              lessonFrequency: t.String({ minLength: 2 }),
+              classFormat: t.String({ minLength: 2 }),
+              benefits: t.Array(t.String()),
+              requirements: t.Array(t.String()),
+              feeNgn: t.Integer({ minimum: 0 }),
+              feeUsd: t.Integer({ minimum: 0 }),
+              active: t.Boolean(),
+            }),
+          },
+        )
+        .delete("/programmes/:id", async ({ params, status }) => {
+          const existing = await db
+            .select({ id: programmes.id })
+            .from(programmes)
+            .where(eq(programmes.id, params.id))
+            .limit(1);
+          if (existing.length === 0) return status(404, { error: "Course not found." });
+
+          const enrolled = await db
+            .select({ id: registrations.id })
+            .from(registrations)
+            .where(eq(registrations.programmeId, params.id));
+
+          if (enrolled.length > 0) {
+            return status(409, {
+              error: `Cannot delete: ${enrolled.length} student ${enrolled.length === 1 ? "enrolment" : "enrolments"} are linked to this course. Archive it instead to hide it from new registrations while preserving student timetables and payment records.`,
+            });
+          }
+
+          await db.delete(programmes).where(eq(programmes.id, params.id));
+          return { ok: true };
+        })
+        .get("/registrations", async () => {
+          const rows = await db
+            .select()
+            .from(registrations)
+            .orderBy(desc(registrations.createdAt));
+          return { registrations: rows };
+        })
+        .patch(
+          "/registrations/:id",
+          async ({ params, body }) => {
+            const now = new Date().toISOString();
+            await db
+              .update(registrations)
+              .set({
+                ...(body.enrolmentStatus !== undefined
+                  ? { enrolmentStatus: body.enrolmentStatus }
+                  : {}),
+                ...(body.assignedTeacherId !== undefined
+                  ? { assignedTeacherId: body.assignedTeacherId || null }
+                  : {}),
+                ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
+                updatedAt: now,
+              })
+              .where(eq(registrations.id, params.id));
+            return { ok: true };
+          },
+          {
+            body: t.Object({
+              enrolmentStatus: t.Optional(t.String()),
+              assignedTeacherId: t.Optional(t.Union([t.String(), t.Null()])),
+              adminNotes: t.Optional(t.String()),
+            }),
+          },
+        )
+
+        // Store Management
+        .get("/products", async () => {
+          const rows = await db.select().from(products).orderBy(desc(products.createdAt));
+          return { products: rows.map(serializeProduct) };
+        })
+        .post(
+          "/uploads/image",
+          async ({ body, status }) => {
+            try {
+              const saved = await saveUploadedFile(body.image, "product");
+              return { url: saved.relativeUrl, filename: saved.filename };
+            } catch (err) {
+              return status(400, {
+                error: err instanceof Error ? err.message : "Image upload failed.",
+              });
+            }
+          },
+          {
+            body: t.Object({
+              image: t.File(),
+            }),
+          },
+        )
+        .post(
+          "/products",
+          async ({ body }) => {
+            const id = `prod_${crypto.randomUUID().slice(0, 12)}`;
+            const slug = `${slugify(body.name)}-${id.slice(-4)}`;
+            const now = new Date().toISOString();
+            await db.insert(products).values({
+              id,
+              slug,
+              name: body.name.trim(),
+              category: body.category,
+              description: body.description.trim(),
+              specifications: JSON.stringify(body.specifications),
+              images: JSON.stringify(
+                body.images.length > 0 ? body.images : ["/images/accessories.jpg"],
+              ),
+              priceNgn: body.priceNgn,
+              priceUsd: body.priceUsd,
+              stock: body.stock,
+              featured: body.featured,
+              active: body.active,
+              createdAt: now,
+              updatedAt: now,
+            });
+            const [created] = await db.select().from(products).where(eq(products.id, id));
+            return { product: created ? serializeProduct(created) : null };
+          },
+          {
+            body: t.Object({
+              name: t.String({ minLength: 2 }),
+              category: t.String({ minLength: 2 }),
+              description: t.String({ minLength: 5 }),
+              specifications: t.Record(t.String(), t.String()),
+              images: t.Array(t.String()),
+              priceNgn: t.Integer({ minimum: 0 }),
+              priceUsd: t.Integer({ minimum: 0 }),
+              stock: t.Integer({ minimum: 0 }),
+              featured: t.Boolean(),
+              active: t.Boolean(),
+            }),
+          },
+        )
+        .put(
+          "/products/:id",
+          async ({ params, body }) => {
+            const now = new Date().toISOString();
+            await db
+              .update(products)
+              .set({
+                name: body.name.trim(),
+                category: body.category,
+                description: body.description.trim(),
+                specifications: JSON.stringify(body.specifications),
+                images: JSON.stringify(
+                  body.images.length > 0 ? body.images : ["/images/accessories.jpg"],
+                ),
+                priceNgn: body.priceNgn,
+                priceUsd: body.priceUsd,
+                stock: body.stock,
+                featured: body.featured,
+                active: body.active,
+                updatedAt: now,
+              })
+              .where(eq(products.id, params.id));
+            const [updated] = await db
+              .select()
+              .from(products)
+              .where(eq(products.id, params.id));
+            return { product: updated ? serializeProduct(updated) : null };
+          },
+          {
+            body: t.Object({
+              name: t.String({ minLength: 2 }),
+              category: t.String({ minLength: 2 }),
+              description: t.String({ minLength: 5 }),
+              specifications: t.Record(t.String(), t.String()),
+              images: t.Array(t.String()),
+              priceNgn: t.Integer({ minimum: 0 }),
+              priceUsd: t.Integer({ minimum: 0 }),
+              stock: t.Integer({ minimum: 0 }),
+              featured: t.Boolean(),
+              active: t.Boolean(),
+            }),
+          },
+        )
+        .delete("/products/:id", async ({ params }) => {
+          await db.delete(products).where(eq(products.id, params.id));
+          return { ok: true };
+        })
+        .get("/orders", async () => {
+          const rows = await db.select().from(orders).orderBy(desc(orders.createdAt));
+          return {
+            orders: rows.map((o) => ({
+              ...o,
+              items: JSON.parse(o.items),
+            })),
+          };
+        })
+        .patch(
+          "/orders/:id",
+          async ({ params, body }) => {
+            const now = new Date().toISOString();
+            await db
+              .update(orders)
+              .set({
+                ...(body.orderStatus !== undefined ? { orderStatus: body.orderStatus } : {}),
+                ...(body.trackingNotes !== undefined
+                  ? { trackingNotes: body.trackingNotes }
+                  : {}),
+                updatedAt: now,
+              })
+              .where(eq(orders.id, params.id));
+            return { ok: true };
+          },
+          {
+            body: t.Object({
+              orderStatus: t.Optional(t.String()),
+              trackingNotes: t.Optional(t.String()),
+            }),
+          },
+        )
+
+        // Recruitment Management
+        .get("/applications", async () => {
+          const rows = await db
+            .select()
+            .from(teacherApplications)
+            .orderBy(desc(teacherApplications.createdAt));
+          return { applications: rows };
+        })
+        .get("/applications/:id/cv", async ({ params, status, set }) => {
+          const rows = await db
+            .select()
+            .from(teacherApplications)
+            .where(eq(teacherApplications.id, params.id))
+            .limit(1);
+          const application = rows[0];
+          if (!application) return status(404, { error: "Application not found." });
+
+          const safeFile = basename(application.cvUrl);
+          const diskPath = join(uploadRoot, "cvs", safeFile);
+          if (!existsSync(diskPath)) {
+            return status(404, { error: "CV file not found on disk." });
+          }
+
+          set.headers["content-disposition"] = `attachment; filename="${application.cvFilename}"`;
+          return Bun.file(diskPath);
+        })
+        .patch(
+          "/applications/:id",
+          async ({ params, body, status }) => {
+            const rows = await db
+              .select()
+              .from(teacherApplications)
+              .where(eq(teacherApplications.id, params.id))
+              .limit(1);
+            const appRow = rows[0];
+            if (!appRow) return status(404, { error: "Application not found." });
+
+            const now = new Date().toISOString();
+            await db
+              .update(teacherApplications)
+              .set({
+                ...(body.status !== undefined ? { status: body.status } : {}),
+                ...(body.interviewNotes !== undefined
+                  ? { interviewNotes: body.interviewNotes }
+                  : {}),
+                ...(body.interviewDecision !== undefined
+                  ? { interviewDecision: body.interviewDecision }
+                  : {}),
+                updatedAt: now,
+              })
+              .where(eq(teacherApplications.id, params.id));
+
+            // If approved, add to teachers roster if not already present
+            if (body.status === "approved") {
+              const existingTeacher = await db
+                .select({ id: teachers.id })
+                .from(teachers)
+                .where(eq(teachers.email, appRow.email))
+                .limit(1);
+              if (existingTeacher.length === 0) {
+                await db.insert(teachers).values({
+                  id: `tch_${crypto.randomUUID().slice(0, 10)}`,
+                  applicationId: appRow.id,
+                  fullName: appRow.fullName,
+                  email: appRow.email,
+                  phone: appRow.phone,
+                  country: appRow.country,
+                  instrumentSpecialisation: appRow.instrumentSpecialisation,
+                  qualifications: `${appRow.educationalQualifications} | ${appRow.musicCertifications}`,
+                  biography: appRow.biography,
+                  active: true,
+                  createdAt: now,
+                });
+              }
+            }
+
+            return { ok: true };
+          },
+          {
+            body: t.Object({
+              status: t.Optional(t.String()),
+              interviewNotes: t.Optional(t.String()),
+              interviewDecision: t.Optional(t.String()),
+            }),
+          },
+        )
+        .get("/teachers", async () => {
+          const rows = await db.select().from(teachers).orderBy(desc(teachers.createdAt));
+          return { teachers: rows };
+        })
+        .patch(
+          "/teachers/:id",
+          async ({ params, body }) => {
+            await db
+              .update(teachers)
+              .set({ active: body.active })
+              .where(eq(teachers.id, params.id));
+            return { ok: true };
+          },
+          {
+            body: t.Object({ active: t.Boolean() }),
+          },
+        )
+
+        // Payments, Enquiries, FAQs, Settings, Emails, Database Backup
+        .get("/payments", async () => {
+          const rows = await db.select().from(payments).orderBy(desc(payments.createdAt));
+          return { payments: rows };
+        })
+        .get("/enquiries", async () => {
+          const rows = await db.select().from(enquiries).orderBy(desc(enquiries.createdAt));
+          return { enquiries: rows };
+        })
+        .patch(
+          "/enquiries/:id",
+          async ({ params, body }) => {
+            await db
+              .update(enquiries)
+              .set({
+                ...(body.status !== undefined ? { status: body.status } : {}),
+                ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
+              })
+              .where(eq(enquiries.id, params.id));
+            return { ok: true };
+          },
+          {
+            body: t.Object({
+              status: t.Optional(t.String()),
+              adminNotes: t.Optional(t.String()),
+            }),
+          },
+        )
+        .get("/faqs", async () => {
+          const rows = await db.select().from(faqs).orderBy(asc(faqs.sortOrder));
+          return { faqs: rows };
+        })
+        .post(
+          "/faqs",
+          async ({ body }) => {
+            const id = `faq_${crypto.randomUUID().slice(0, 10)}`;
+            const now = new Date().toISOString();
+            await db.insert(faqs).values({
+              id,
+              category: body.category.trim(),
+              question: body.question.trim(),
+              answer: body.answer.trim(),
+              sortOrder: body.sortOrder ?? 10,
+              active: body.active ?? true,
+              updatedAt: now,
+            });
+            return { ok: true, id };
+          },
+          {
+            body: t.Object({
+              category: t.String({ minLength: 2 }),
+              question: t.String({ minLength: 4 }),
+              answer: t.String({ minLength: 4 }),
+              sortOrder: t.Optional(t.Integer()),
+              active: t.Optional(t.Boolean()),
+            }),
+          },
+        )
+        .put(
+          "/faqs/:id",
+          async ({ params, body }) => {
+            const now = new Date().toISOString();
+            await db
+              .update(faqs)
+              .set({
+                category: body.category.trim(),
+                question: body.question.trim(),
+                answer: body.answer.trim(),
+                sortOrder: body.sortOrder,
+                active: body.active,
+                updatedAt: now,
+              })
+              .where(eq(faqs.id, params.id));
+            return { ok: true };
+          },
+          {
+            body: t.Object({
+              category: t.String({ minLength: 2 }),
+              question: t.String({ minLength: 4 }),
+              answer: t.String({ minLength: 4 }),
+              sortOrder: t.Integer(),
+              active: t.Boolean(),
+            }),
+          },
+        )
+        .delete("/faqs/:id", async ({ params }) => {
+          await db.delete(faqs).where(eq(faqs.id, params.id));
+          return { ok: true };
+        })
+        .get("/settings", async () => {
+          const settings = await getSettingsMap(db);
+          return { settings };
+        })
+        .put(
+          "/settings",
+          async ({ body }) => {
+            const now = new Date().toISOString();
+            for (const [key, value] of Object.entries(body.settings)) {
+              await db
+                .insert(siteSettings)
+                .values({ key, value, updatedAt: now })
+                .onConflictDoUpdate({
+                  target: siteSettings.key,
+                  set: { value, updatedAt: now },
+                });
+            }
+            const settings = await getSettingsMap(db);
+            return { settings };
+          },
+          {
+            body: t.Object({
+              settings: t.Record(t.String(), t.String()),
+            }),
+          },
+        )
+        .get("/emails", async () => {
+          const rows = await db
+            .select()
+            .from(emailLogs)
+            .orderBy(desc(emailLogs.createdAt))
+            .limit(100);
+          return { emails: rows };
+        })
+        .get("/backup", ({ status, set }) => {
+          if (dbFilePath === ":memory:" || !existsSync(dbFilePath)) {
+            return status(404, { error: "Database file backup is unavailable in memory mode." });
+          }
+          const stamp = new Date().toISOString().slice(0, 10);
+          set.headers["content-disposition"] = `attachment; filename="shared-soundz-backup-${stamp}.db"`;
+          return Bun.file(dbFilePath);
+        }),
+    );
+
+  // Serve built React frontend in production (same-origin)
+  if (options.serveWebDist) {
+    const webDist = resolve(import.meta.dir, "../../web/dist");
+    if (existsSync(webDist)) {
+      app.get("/*", ({ path }) => {
+        if (path.startsWith("/api/") || path.startsWith("/uploads/")) {
+          return new Response("Not Found", { status: 404 });
+        }
+        const candidate = join(webDist, path === "/" ? "index.html" : path);
+        if (existsSync(candidate) && !candidate.endsWith("/")) {
+          return Bun.file(candidate);
+        }
+        return Bun.file(join(webDist, "index.html"));
+      });
+    }
+  }
+
+  return app;
+}
+
+export type SharedSoundzApp = Awaited<ReturnType<typeof createApp>>;
