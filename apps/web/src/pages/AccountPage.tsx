@@ -17,6 +17,7 @@ import {
 import { toast } from "sonner";
 import { formatMoney, type Currency } from "@shared-soundz/core";
 import { AppLink, BrandMark, ConservatoryImage } from "@/components/StudioPrimitives.tsx";
+import { Select } from "@/components/Select.tsx";
 import { apiFetch } from "@/lib/api.ts";
 import { useApp } from "@/lib/context.tsx";
 
@@ -422,20 +423,19 @@ export function AccountPage() {
 
               <div className="flex flex-wrap items-center gap-2">
                 {regs.length > 1 && (
-                  <label className="inline-flex items-center">
-                    <span className="sr-only">Switch enrolment</span>
-                    <select
-                      value={activeReg?.id ?? ""}
-                      onChange={(e) => setSelectedRegId(e.target.value)}
-                      className="h-9 rounded-full bg-[var(--stage-elevated)] border border-white/20 px-3 text-[12.5px] text-white cursor-pointer"
-                    >
-                      {regs.map((r) => (
-                        <option key={r.id} value={r.id} className="text-[var(--ink)]">
-                          {r.programmeTitle}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <Select
+                    ariaLabel="Switch enrolment"
+                    value={activeReg?.id ?? ""}
+                    onChange={setSelectedRegId}
+                    variant="dark"
+                    shape="pill"
+                    align="end"
+                    minMenuWidth={220}
+                    options={regs.map((r) => ({
+                      value: r.id,
+                      label: r.programmeTitle,
+                    }))}
+                  />
                 )}
                 <AppLink
                   to="/academy/register"
@@ -625,23 +625,23 @@ export function AccountPage() {
                           >
                             <ChevronLeft className="h-4 w-4" />
                           </button>
-                          <label className="inline-flex items-center">
-                            <span className="sr-only">Select term week</span>
-                            <select
-                              value={selectedWeek}
-                              onChange={(e) => setSelectedWeek(Number(e.target.value))}
-                              className="bg-transparent px-2 font-data text-[12.5px] font-medium text-[var(--ink)] cursor-pointer"
-                            >
-                              {sessionsByWeek.map(([weekNum, items]) => {
-                                const doneInWeek = items.filter((s) => s.studentMarkedDone).length;
-                                return (
-                                  <option key={weekNum} value={weekNum}>
-                                    Week {String(weekNum).padStart(2, "0")} ({doneInWeek}/{items.length})
-                                  </option>
-                                );
-                              })}
-                            </select>
-                          </label>
+                          <Select
+                            ariaLabel="Select term week"
+                            value={String(selectedWeek)}
+                            onChange={(next) => setSelectedWeek(Number(next))}
+                            variant="ghost"
+                            shape="pill"
+                            minMenuWidth={172}
+                            className="font-data"
+                            menuClassName="font-data"
+                            options={sessionsByWeek.map(([weekNum, items]) => {
+                              const doneInWeek = items.filter((s) => s.studentMarkedDone).length;
+                              return {
+                                value: String(weekNum),
+                                label: `Week ${String(weekNum).padStart(2, "0")} (${doneInWeek}/${items.length})`,
+                              };
+                            })}
+                          />
                           <button
                             type="button"
                             disabled={selectedWeek >= totalWeeks}

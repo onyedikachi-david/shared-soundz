@@ -3,6 +3,7 @@ import { ArrowRight, Check, Minus, Plus, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { formatMoney, SHIPPING_ZONES } from "@shared-soundz/core";
 import { ConservatoryImage, SlideOverSheet } from "@/components/StudioPrimitives.tsx";
+import { Select } from "@/components/Select.tsx";
 import type { ProductDto } from "@/lib/api.ts";
 import { useApp } from "@/lib/context.tsx";
 
@@ -128,17 +129,22 @@ export function StorePage() {
             <label htmlFor="store-sort" className="sr-only">
               Sort instruments
             </label>
-            <select
+            <Select
               id="store-sort"
+              ariaLabel="Sort instruments"
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortMode)}
-              className="conservatory-input !rounded-full !w-auto !py-2.5 !px-4"
-            >
-              <option value="featured">Sort: Featured</option>
-              <option value="price-asc">Price: Low to High</option>
-              <option value="price-desc">Price: High to Low</option>
-              <option value="in-stock">Availability</option>
-            </select>
+              onChange={(next) => setSortBy(next as SortMode)}
+              shape="pill"
+              align="end"
+              minMenuWidth={200}
+              className="!w-auto !py-2.5 !pl-4 !pr-3.5"
+              options={[
+                { value: "featured", label: "Sort: Featured" },
+                { value: "price-asc", label: "Price: Low to High" },
+                { value: "price-desc", label: "Price: High to Low" },
+                { value: "in-stock", label: "Availability" },
+              ]}
+            />
           </div>
         </div>
       </section>

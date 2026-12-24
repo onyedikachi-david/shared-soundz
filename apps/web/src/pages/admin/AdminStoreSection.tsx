@@ -12,6 +12,7 @@ import {
   ConservatoryImage,
   SlideOverSheet,
 } from "@/components/StudioPrimitives.tsx";
+import { Select } from "@/components/Select.tsx";
 import { apiFetch, type ProductDto } from "@/lib/api.ts";
 import {
   AdminSearchBar,
@@ -527,17 +528,15 @@ export function StoreAdminSection({
           <div className="grid grid-cols-2 gap-3">
             <label className="block space-y-1.5 text-[13px] font-medium">
               Category *
-              <select
+              <Select
+                ariaLabel="Category"
                 value={draft.category}
-                onChange={(e) => setDraft({ ...draft, category: e.target.value })}
-                className="conservatory-input"
-              >
-                {PRODUCT_CATEGORIES.map((c) => (
-                  <option key={c.slug} value={c.slug}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(next) => setDraft({ ...draft, category: next })}
+                options={PRODUCT_CATEGORIES.map((c) => ({
+                  value: c.slug,
+                  label: c.label,
+                }))}
+              />
             </label>
             <label className="block space-y-1.5 text-[13px] font-medium">
               Stock Quantity *

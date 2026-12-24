@@ -8,6 +8,7 @@ import {
   type RegistrationResponse,
 } from "@/lib/api.ts";
 import { AppLink } from "@/components/StudioPrimitives.tsx";
+import { Select } from "@/components/Select.tsx";
 import { useApp } from "@/lib/context.tsx";
 
 const PRIORITY_TIMEZONES = [
@@ -51,6 +52,27 @@ export function RegisterPage() {
   const programmes = bootstrap?.programmes ?? [];
 
   const timezones = useMemo(() => buildTimezoneList(), []);
+  const timezoneOptions = useMemo(
+    () =>
+      timezones.map((tz) => ({
+        value: tz,
+        label: tz,
+        keywords: tz.replace(/[_/]/g, " "),
+      })),
+    [timezones],
+  );
+  const experienceOptions = useMemo(
+    () => [
+      { value: "Complete beginner (0–6 months)", label: "Complete beginner (0–6 months)" },
+      { value: "Foundational (6 months – 2 years)", label: "Foundational (6 months – 2 years)" },
+      {
+        value: "Intermediate (2–4 years / Grade 2–4)",
+        label: "Intermediate (2–4 years / Grade 2–4)",
+      },
+      { value: "Advanced (4+ years / Grade 5+)", label: "Advanced (4+ years / Grade 5+)" },
+    ],
+    [],
+  );
 
   // Derive available instruments dynamically from active programmes
   const availableInstruments = useMemo(() => {
@@ -606,29 +628,22 @@ export function RegisterPage() {
                   />
                 </Field>
                 <Field label="Time Zone *">
-                  <select
+                  <Select
+                    ariaLabel="Time Zone"
                     value={timezone}
-                    onChange={(e) => setTimezone(e.target.value)}
-                    className="conservatory-input"
-                  >
-                    {timezones.map((tz) => (
-                      <option key={tz} value={tz}>
-                        {tz}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setTimezone}
+                    options={timezoneOptions}
+                    searchable
+                    searchPlaceholder="Search time zones…"
+                  />
                 </Field>
                 <Field label="Previous Musical Experience *">
-                  <select
+                  <Select
+                    ariaLabel="Previous Musical Experience"
                     value={previousExperience}
-                    onChange={(e) => setPreviousExperience(e.target.value)}
-                    className="conservatory-input"
-                  >
-                    <option>Complete beginner (0–6 months)</option>
-                    <option>Foundational (6 months – 2 years)</option>
-                    <option>Intermediate (2–4 years / Grade 2–4)</option>
-                    <option>Advanced (4+ years / Grade 5+)</option>
-                  </select>
+                    onChange={setPreviousExperience}
+                    options={experienceOptions}
+                  />
                 </Field>
                 <Field label="Preferred Lesson Days *">
                   <input

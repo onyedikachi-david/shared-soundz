@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AlertCircle, Check, Search, X } from "lucide-react";
+import { Select } from "@/components/Select.tsx";
 import type { ProgrammeDto } from "@/lib/api.ts";
 
 export type AdminProgrammeDto = ProgrammeDto & { enrolledCount?: number };
@@ -270,18 +271,17 @@ export function AdminSearchBar({
           <label htmlFor={`${id}-filter`} className="sr-only">
             {filterLabel ?? "Filter records"}
           </label>
-          <select
+          <Select
             id={`${id}-filter`}
-            value={filterValue}
-            onChange={(e) => onFilterChange(e.target.value)}
-            className="conservatory-input !w-auto !py-2 !px-3 !text-[13px]"
-          >
-            {filterOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            ariaLabel={filterLabel ?? "Filter records"}
+            value={filterValue ?? ""}
+            onChange={onFilterChange}
+            options={filterOptions}
+            size="sm"
+            align="end"
+            minMenuWidth={180}
+            className="!w-auto !py-2 !pl-3 !pr-2.5 !text-[13px]"
+          />
         </div>
       )}
     </div>
@@ -314,19 +314,16 @@ export function SafeStatusSelect({
 
   return (
     <div className="inline-flex items-center gap-1.5">
-      <select
-        aria-label={ariaLabel}
+      <Select
+        ariaLabel={ariaLabel}
         value={draft}
         disabled={saving}
-        onChange={(e) => setDraft(e.target.value)}
-        className="conservatory-input !w-auto !py-1.5 !px-2.5 !text-[12.5px]"
-      >
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
+        onChange={setDraft}
+        options={options}
+        size="sm"
+        minMenuWidth={168}
+        className="!w-auto !text-[12.5px]"
+      />
       {dirty && (
         <>
           <button

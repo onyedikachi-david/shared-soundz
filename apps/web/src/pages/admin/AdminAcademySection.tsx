@@ -3,6 +3,7 @@ import { Archive, ArchiveRestore, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { ENROLMENT_STATUSES, formatMoney, type Currency } from "@shared-soundz/core";
 import { ConfirmDeleteButton, SlideOverSheet } from "@/components/StudioPrimitives.tsx";
+import { Select } from "@/components/Select.tsx";
 import { apiFetch } from "@/lib/api.ts";
 import {
   AdminSearchBar,
@@ -507,29 +508,31 @@ export function AcademyAdminSection({
           <div className="grid grid-cols-2 gap-3">
             <label className="block space-y-1.5 text-[13px] font-medium">
               Instrument *
-              <select
+              <Select
+                ariaLabel="Instrument"
                 value={draft.instrument}
-                onChange={(e) => setDraft({ ...draft, instrument: e.target.value })}
-                className="conservatory-input"
-              >
-                <option value="piano">Piano</option>
-                <option value="violin">Violin</option>
-                <option value="guitar">Guitar</option>
-                <option value="voice">Voice</option>
-                <option value="theory">Music Theory</option>
-              </select>
+                onChange={(next) => setDraft({ ...draft, instrument: next })}
+                options={[
+                  { value: "piano", label: "Piano" },
+                  { value: "violin", label: "Violin" },
+                  { value: "guitar", label: "Guitar" },
+                  { value: "voice", label: "Voice" },
+                  { value: "theory", label: "Music Theory" },
+                ]}
+              />
             </label>
             <label className="block space-y-1.5 text-[13px] font-medium">
               Tier *
-              <select
+              <Select
+                ariaLabel="Tier"
                 value={draft.tier}
-                onChange={(e) => setDraft({ ...draft, tier: e.target.value })}
-                className="conservatory-input"
-              >
-                <option value="beginner">Beginner</option>
-                <option value="intermediate">Intermediate</option>
-                <option value="premium">Premium</option>
-              </select>
+                onChange={(next) => setDraft({ ...draft, tier: next })}
+                options={[
+                  { value: "beginner", label: "Beginner" },
+                  { value: "intermediate", label: "Intermediate" },
+                  { value: "premium", label: "Premium" },
+                ]}
+              />
             </label>
           </div>
 
