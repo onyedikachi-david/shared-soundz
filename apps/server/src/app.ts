@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { cors } from "@elysiajs/cors";
 import { openapi } from "@elysiajs/openapi";
 import { and, asc, desc, eq, ne } from "drizzle-orm";
@@ -2144,18 +2144,31 @@ export async function createApp(options: CreateAppOptions = {}) {
 
   // Serve built React frontend in production (same-origin)
   if (options.serveWebDist) {
-    const webDist = resolve(import.meta.dir, "../../web/dist");
-    if (existsSync(webDist)) {
-      app.get("/*", ({ path }) => {
+    const webDistCandidates = [
+      process.env.WEB_DIST_DIR ? resolve(process.env.WEB_DIST_DIR) : null,
+      resolve(process.cwd(), "apps/web/dist"),
+      resolve(dirname(process.execPath), "apps/web/dist"),
+      resolve(import.meta.dir, "../../web/dist"),
+    ].filter((dir): dir is string => Boolean(dir));
+    const webDist = webDistCandidates.find((dir) => existsSync(dir));
+    if (webDist) {
+      const serveStaticOrSpa = ({ path }: { path: string }) => {
         if (path.startsWith("/api/") || path.startsWith("/uploads/")) {
           return new Response("Not Found", { status: 404 });
         }
-        const candidate = join(webDist, path === "/" ? "index.html" : path);
-        if (existsSync(candidate) && !candidate.endsWith("/")) {
+        const relPath = path === "/" ? "index.html" : path.replace(/^\/+/, "");
+        const candidate = resolve(webDist, relPath);
+        if (
+          candidate.startsWith(webDist) &&
+          existsSync(candidate) &&
+          statSync(candidate).isFile()
+        ) {
           return Bun.file(candidate);
         }
         return Bun.file(join(webDist, "index.html"));
-      });
+      };
+      app.get("/", serveStaticOrSpa);
+      app.get("/*", serveStaticOrSpa);
     }
   }
 

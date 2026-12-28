@@ -11,3 +11,4 @@ uploads/
 .impeccable/
 .DS_Store
 *.tsbuildinfo
+/server

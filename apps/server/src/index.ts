@@ -1,13 +1,16 @@
 import { createApp } from "./app.ts";
 
-const port = Number(process.env.PORT ?? 3001);
-const isProd = process.env.NODE_ENV === "production";
+const runtimeEnv = process.env;
+const nodeEnvKey = "NODE_ENV";
+const isProd = runtimeEnv[nodeEnvKey] === "production";
+const hostname = runtimeEnv.HOST ?? "0.0.0.0";
+const port = Number(runtimeEnv.PORT ?? (isProd ? 8080 : 3001));
 
 const app = await createApp({
   serveWebDist: isProd,
 });
 
-app.listen(port);
+app.listen({ hostname, port });
 console.log(
-  `Shared Soundz Musical Consult API listening on http://127.0.0.1:${port} (OpenAPI at /openapi)`,
+  `Shared Soundz Musical Consult API listening on http://${hostname}:${port} (OpenAPI at /openapi)`,
 );
