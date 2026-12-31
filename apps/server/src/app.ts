@@ -99,6 +99,7 @@ import {
   reassignLessons,
   tellTeacher,
 } from "./services/teachers.ts";
+import { isTestSite } from "./services/test-site.ts";
 import { saveUploadedFile, type FileStore } from "./services/uploads.ts";
 import { teacherRoutes } from "./teacher-routes.ts";
 
@@ -767,6 +768,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
       const known = [...new Set(progRows.map((p) => p.instrument.toLowerCase()))];
 
       return {
+        testSite: isTestSite(),
         settings,
         programmes: progRows.map(serializeProgramme),
         products: prodRows.map(serializeProduct),

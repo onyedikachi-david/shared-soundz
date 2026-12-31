@@ -61,7 +61,7 @@ function NotFoundPage({ pathname }: { pathname: string }) {
 }
 
 export function App() {
-  const { path } = useApp();
+  const { path, bootstrap } = useApp();
   const [isMobile, setIsMobile] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches,
   );
@@ -96,6 +96,12 @@ export function App() {
   return (
     <ErrorBoundary>
       <MotionConfig reducedMotion="user">
+        {bootstrap?.testSite && (
+          <p className="bg-[var(--stage)] px-4 py-2 text-center text-[15px] font-semibold text-[var(--ink-on-dark)]">
+            <meta name="robots" content="noindex" />
+            Test site. The people and payments here are not real.
+          </p>
+        )}
         <Layout>
           {page}
           <Toaster position={isMobile ? "top-center" : "bottom-left"} richColors />

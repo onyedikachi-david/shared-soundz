@@ -68,4 +68,5 @@ Edit `.env` on your server and restart the app:
   - Add `payout.paid` and `payout.failed` to the webhook above, and set its event source to `all`.
   - Bachs charges the school ₦50 for each withdrawal.
   - Dollar pay, and banks outside Nigeria, wait under **Money** for you to pay by hand. So does anything Bachs refuses, with the reason.
+- **Taking your own money out:** Course and store payments collect in your Bachs balance, not on this site. In Bachs, open **Balances**, press **Withdraw**, enter the amount and pick your bank account. It costs ₦50 from a naira balance. First open **Money** here, add up **Teacher gets** for every month not yet paid, and leave that much in Bachs, plus ₦50 for each withdrawal.
 - **Email Delivery (SMTP):** Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, and `ADMIN_NOTIFICATION_EMAIL` (works with Zoho Mail, Google Workspace, Resend, or Brevo). When blank, emails are only logged in **Admin Dashboard → Payments & Emails** and never delivered. The live site needs this: students who paid before creating an account must confirm their email to see their lessons.

@@ -89,6 +89,8 @@ export interface ShippingZoneDto {
 }
 
 export interface BootstrapDto {
+  /** A copy for trying things out: sample people, and no real payments. */
+  testSite: boolean;
   settings: Record<string, string>;
   programmes: ProgrammeDto[];
   products: ProductDto[];

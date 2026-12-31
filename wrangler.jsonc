@@ -15,5 +15,15 @@
   "vars": { "TRUST_PROXY": "true" },
   // Keep the settings entered in the Cloudflare dashboard on every deploy
   "keep_vars": true,
+  // The test site. It has its own database, and none of the live settings or keys.
+  "previews": {
+    "durable_objects": { "bindings": [{ "name": "SITE", "class_name": "Site" }] },
+    "vars": {
+      "TEST_SITE": "true",
+      "ALLOW_SANDBOX_PAYMENTS": "true",
+      "TRUST_PROXY": "true",
+      "APP_URL": "https://staging-shared-soundz.davidanyatonwu.workers.dev"
+    }
+  },
   "observability": { "enabled": true }
 }

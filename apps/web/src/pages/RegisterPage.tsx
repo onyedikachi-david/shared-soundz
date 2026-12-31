@@ -578,14 +578,14 @@ export function RegisterPage() {
                 ? "Verifying…"
                 : `Pay ${formatMoney(pendingReg.amount, pendingReg.currency)} Now`}
             </button>
-            {import.meta.env.DEV && pendingReg.payment.mode === "sandbox" && (
+            {pendingReg.payment.mode === "sandbox" && (
               <button
                 type="button"
                 disabled={verifying}
                 onClick={() => void handleVerifyPayment("failed")}
                 className="btn-secondary"
               >
-                Simulate Failed Payment (Dev)
+                Try a failed payment
               </button>
             )}
           </div>
