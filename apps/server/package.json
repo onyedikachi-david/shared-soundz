@@ -7,6 +7,7 @@
     "./contracts": "./src/app.ts"
   },
   "scripts": {
+    "build:cloudflare": "bun run src/cloudflare/build.ts",
     "dev": "bun --watch src/index.ts",
     "start": "bun run src/index.ts",
     "build": "tsc --build --pretty false",
@@ -14,14 +15,15 @@
     "typecheck": "tsc --noEmit --pretty false"
   },
   "dependencies": {
-    "@elysiajs/cors": "catalog:runtime",
-    "@elysiajs/openapi": "catalog:runtime",
-    "@elysiajs/static": "catalog:runtime",
+    "@elysia/cors": "catalog:runtime",
+    "@elysia/openapi": "catalog:runtime",
     "@shared-soundz/core": "workspace:*",
     "@shared-soundz/db": "workspace:*",
     "drizzle-orm": "catalog:runtime",
     "elysia": "catalog:runtime",
-    "nodemailer": "catalog:runtime"
+    "exact-mirror": "catalog:runtime",
+    "nodemailer": "catalog:runtime",
+    "typebox": "catalog:runtime"
   },
   "devDependencies": {
     "@types/bun": "catalog:tooling",
