@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, CheckCircle2, CreditCard, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ArrowLeft, CreditCard, ShieldAlert, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { formatMoney, type Currency } from "@shared-soundz/core";
 import {
@@ -9,11 +9,13 @@ import {
 } from "@/lib/api.ts";
 import { AppLink } from "@/components/StudioPrimitives.tsx";
 import { Select } from "@/components/Select.tsx";
+import { PageHero } from "@/components/Paper.tsx";
 import { LessonWeekPicker } from "@/components/LessonWeekPicker.tsx";
 import { useApp } from "@/lib/context.tsx";
 import {
   detectTimezone,
   formatDays,
+  formatHour,
   formatStartTime,
   isTimezone,
   PRIORITY_TIMEZONES,
@@ -104,6 +106,9 @@ export function RegisterPage() {
   const preferredDays = formatDays(slots.days);
   const preferredTime = slots.hour === null ? "" : formatStartTime(slots.hour);
   const [additionalInfo, setAdditionalInfo] = useState("");
+  const [forChild, setForChild] = useState(false);
+  const [childName, setChildName] = useState("");
+  const [childAge, setChildAge] = useState("");
 
   // Hydrate student profile fields when user loads asynchronously
   const hydratedUserRef = useRef(false);
@@ -265,7 +270,9 @@ export function RegisterPage() {
           previousExperience,
           preferredDays,
           preferredTime,
-          additionalInfo,
+          additionalInfo: forChild
+            ? `Student: ${childName.trim()}, age ${childAge}. Booked by a parent or guardian.\n${additionalInfo}`.trim()
+            : additionalInfo,
           currency,
         }),
       });
@@ -319,25 +326,25 @@ export function RegisterPage() {
 
   if (confirmedReceipt) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-14 md:py-20">
-        <div className="rounded-2xl border border-[var(--accent)]/30 bg-[var(--surface)] p-8 md:p-10 space-y-6">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[var(--status-ok-soft)] text-[var(--status-ok)] px-3.5 py-1 text-[13px] font-medium">
-            <CheckCircle2 className="h-4 w-4" />
-            Payment Verified · Enrolment Confirmed
-          </div>
-          <h1 className="font-editorial text-[34px] md:text-[42px] leading-[1.1] text-[var(--ink)]">
-            Welcome to Shared Soundz Academy.
-          </h1>
+      <>
+        <PageHero
+          compact
+          tone="pear"
+          title="You are in. See you in class."
+          lead="Payment received."
+        />
+        <div className="wrap-page py-14 md:py-20">
+        <div className="card max-w-3xl p-7 md:p-10 space-y-6">
           <p className="text-[15px] text-[var(--ink-muted)] leading-relaxed">
             Your registration for{" "}
             <strong className="text-[var(--ink)]">{confirmedReceipt.programmeTitle}</strong> is
             confirmed. An official receipt has been sent to{" "}
             <strong className="text-[var(--ink)]">{confirmedReceipt.email}</strong>.
           </p>
-          <dl className="divide-y divide-[var(--line)] border-y border-[var(--line)] text-[14px]">
+          <dl className="divide-y divide-[var(--line)] border-y border-[var(--line)] text-[15.5px]">
             <div className="py-3 flex justify-between gap-4">
               <dt className="text-[var(--ink-muted)]">Transaction Reference</dt>
-              <dd className="font-data text-[13px] font-medium text-[var(--ink)]">
+              <dd className="font-data text-[14.5px] font-medium text-[var(--ink)]">
                 {confirmedReceipt.reference}
               </dd>
             </div>
@@ -349,9 +356,9 @@ export function RegisterPage() {
             </div>
             {confirmedReceipt.preferredDays && (
               <div className="py-3 flex justify-between gap-4">
-                <dt className="text-[var(--ink-muted)]">Preferred Schedule</dt>
+                <dt className="text-[var(--ink-muted)]">Lesson times</dt>
                 <dd className="text-right text-[var(--ink)]">
-                  {confirmedReceipt.preferredDays} · {confirmedReceipt.preferredTime} (
+                  {confirmedReceipt.preferredDays} at {confirmedReceipt.preferredTime} (
                   {confirmedReceipt.timezone})
                 </dd>
               </div>
@@ -373,25 +380,22 @@ export function RegisterPage() {
           </div>
         </div>
       </div>
+      </>
     );
   }
 
   return (
-    <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-10 py-10 md:py-14 space-y-10">
-      <div className="space-y-2.5 pb-6 border-b border-[var(--line)]">
-        <p className="text-[13.5px] font-medium text-[var(--brass)]">Online Student Enrolment</p>
-        <h1 className="font-editorial text-[clamp(34px,4.4vw,54px)] leading-[1.08] text-[var(--ink)]">
-          Enrol in Online Lessons
-        </h1>
-        <p className="text-[15.5px] text-[var(--ink-muted)] max-w-2xl">
-          Choose your instrument and tier, share your preferred weekly schedule and time zone, and
-          complete payment to confirm your place.
-        </p>
-      </div>
-
+    <>
+      <PageHero
+        compact
+        tone="blue"
+        title="Choose your lessons"
+        lead="Book for yourself or for a child. You pick the days and the time."
+      />
+      <div className="wrap-page py-14 md:py-20">
       {returnNotice ? (
-        <div className="max-w-2xl mx-auto rounded-2xl border border-[var(--line-strong)] bg-[var(--surface)] p-8 space-y-5">
-          <div className="inline-flex items-center gap-2 text-[13px] font-medium text-[var(--status-warn)]">
+        <div className="max-w-2xl mx-auto card p-8 space-y-5">
+          <div className="inline-flex items-center gap-2 text-[14.5px] font-medium text-[var(--status-warn)]">
             <ShieldAlert className="h-4 w-4" />
             {returnNotice.tone === "pending"
               ? "Confirming Payment"
@@ -404,7 +408,7 @@ export function RegisterPage() {
               ? "Waiting for payment confirmation"
               : "Your registration is still unpaid"}
           </h2>
-          <p className="text-[14.5px] text-[var(--ink-muted)] leading-relaxed">
+          <p className="text-[16px] text-[var(--ink-muted)] leading-relaxed">
             Reference:{" "}
             <strong className="font-data text-[var(--ink)]">{returnNotice.reference}</strong>.{" "}
             {returnNotice.message}
@@ -433,9 +437,9 @@ export function RegisterPage() {
           </div>
         </div>
       ) : pendingReg ? (
-        <div className="max-w-2xl mx-auto rounded-2xl border border-[var(--line-strong)] bg-[var(--surface)] p-8 space-y-6">
+        <div className="max-w-2xl mx-auto card p-8 space-y-6">
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div className="inline-flex items-center gap-2 text-[13px] font-medium text-[var(--status-warn)]">
+            <div className="inline-flex items-center gap-2 text-[14.5px] font-medium text-[var(--status-warn)]">
               <ShieldAlert className="h-4 w-4" />
               Awaiting Payment (Not Confirmed)
             </div>
@@ -443,7 +447,7 @@ export function RegisterPage() {
               type="button"
               disabled={verifying}
               onClick={() => setPendingReg(null)}
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--ink-2)] hover:text-[var(--accent)] cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-[14.5px] font-medium text-[var(--ink-2)] hover:text-[var(--accent)] cursor-pointer"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Edit details
@@ -453,13 +457,13 @@ export function RegisterPage() {
           <h2 className="font-editorial text-[28px] leading-snug text-[var(--ink)]">
             Complete your enrolment payment
           </h2>
-          <p className="text-[14.5px] text-[var(--ink-muted)] leading-relaxed">
+          <p className="text-[16px] text-[var(--ink-muted)] leading-relaxed">
             Your registration reference is{" "}
             <strong className="font-data text-[var(--ink)]">{pendingReg.reference}</strong>.
             Unpaid registrations remain pending until payment is verified.
           </p>
 
-          <dl className="divide-y divide-[var(--line)] border-y border-[var(--line)] text-[14px]">
+          <dl className="divide-y divide-[var(--line)] border-y border-[var(--line)] text-[15.5px]">
             <div className="py-3 flex justify-between gap-4">
               <dt className="text-[var(--ink-muted)]">Programme</dt>
               <dd className="font-medium text-[var(--ink)]">{pendingReg.programmeTitle}</dd>
@@ -467,7 +471,7 @@ export function RegisterPage() {
             <div className="py-3 flex justify-between gap-4">
               <dt className="text-[var(--ink-muted)]">Student</dt>
               <dd className="text-[var(--ink)]">
-                {fullName} ({email})
+                {forChild ? childName : fullName} ({email})
               </dd>
             </div>
             <div className="py-3 flex justify-between gap-4 text-[17px] font-semibold">
@@ -479,7 +483,7 @@ export function RegisterPage() {
           </dl>
 
           {pendingReg.payment.mode === "sandbox" && (
-            <div className="rounded-xl bg-[var(--brass-soft)] border border-[var(--brass)]/25 p-3.5 text-[13px] text-[var(--ink-2)]">
+            <div className="rounded-xl bg-[var(--brass-soft)] border border-[var(--brass)]/25 p-3.5 text-[14.5px] text-[var(--ink-2)]">
               Test payment mode is currently active on this server. Confirm below to verify your
               registration.
             </div>
@@ -512,86 +516,118 @@ export function RegisterPage() {
       ) : (
         <form
           onSubmit={(e) => void handleCreateRegistration(e)}
-          className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start"
+          className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px] gap-12 xl:gap-20 items-start"
         >
           {/* Left Registration Steps */}
-          <div className="lg:col-span-8 space-y-10">
-            <section className="space-y-5 pb-8 border-b border-[var(--line)]">
-              <h2 className="font-editorial text-[24px] text-[var(--ink)]">
-                1. Choose instrument and programme
-              </h2>
-
-              <div
-                role="radiogroup"
-                aria-label="Choose instrument"
-                className="grid grid-cols-2 sm:grid-cols-3 gap-3"
-              >
-                {availableInstruments.map((inst) => {
-                  const active = selectedInstrument === inst;
-                  return (
-                    <button
-                      key={inst}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => handleInstrumentChange(inst)}
-                      className={`rounded-xl p-4 text-left border transition-colors cursor-pointer ${
-                        active
-                          ? "bg-[var(--stage)] text-[var(--ink-on-dark)] border-[var(--stage)]"
-                          : "bg-[var(--surface)] text-[var(--ink)] border-[var(--line)] hover:border-[var(--line-strong)]"
-                      }`}
-                    >
-                      <div className="text-[12px] opacity-75">Course</div>
-                      <div className="text-[17px] font-medium capitalize mt-0.5">
-                        Online {inst}
-                      </div>
-                    </button>
-                  );
-                })}
+          <div className="min-w-0 space-y-16">
+            <section className="space-y-6">
+              <h2 className="h-block">What do you want to learn?</h2>
+              <div role="radiogroup" aria-label="Instrument" className="flex flex-wrap gap-3">
+                {availableInstruments.map((inst) => (
+                  <button
+                    key={inst}
+                    type="button"
+                    role="radio"
+                    aria-checked={selectedInstrument === inst}
+                    onClick={() => handleInstrumentChange(inst)}
+                    className="pick capitalize"
+                  >
+                    {inst}
+                  </button>
+                ))}
               </div>
-
-              <div
-                role="radiogroup"
-                aria-label="Choose programme tier"
-                className="grid grid-cols-1 md:grid-cols-3 gap-3"
-              >
+              <div role="radiogroup" aria-label="Course" className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 {instrumentProgrammes.map((p) => {
-                  const active = p.id === selectedProgramme?.id;
+                  const pace = scheduleOf(p);
                   return (
                     <button
                       key={p.id}
                       type="button"
                       role="radio"
-                      aria-checked={active}
+                      aria-checked={p.id === selectedProgramme?.id}
                       onClick={() => selectProgramme(p.id)}
-                      className={`rounded-xl p-4 text-left border transition-colors cursor-pointer ${
-                        active
-                          ? "bg-[var(--accent-soft)] border-[var(--accent)]"
-                          : "bg-[var(--surface)] border-[var(--line)] hover:border-[var(--line-strong)]"
-                      }`}
+                      className="pick pick--tall"
                     >
-                      <div className="text-[12px] font-medium capitalize text-[var(--accent)]">
-                        {p.tier} tier
-                      </div>
-                      <div className="font-data font-medium text-[18px] text-[var(--ink)] mt-1">
+                      <span className="capitalize">{p.tier}</span>
+                      <span className="text-[1.75rem] font-bold leading-none tracking-tight">
                         {formatMoney(currency === "USD" ? p.feeUsd : p.feeNgn, currency)}
-                      </div>
-                      <div className="text-[12.5px] text-[var(--ink-muted)] mt-1">
-                        {p.lessonFrequency}
-                      </div>
+                      </span>
+                      <span className="text-[15px] font-medium leading-snug">
+                        {pace.sessionsPerWeek} lessons a week, {pace.allottedMinutes} minutes
+                      </span>
                     </button>
                   );
                 })}
               </div>
             </section>
 
-            <section className="space-y-5">
-              <h2 className="font-editorial text-[24px] text-[var(--ink)]">
-                2. Student details and preferred schedule
-              </h2>
+            <section className="space-y-6">
+              <h2 className="h-block">When suits you?</h2>
+              <div className="max-w-sm">
+                <Field label="Your time zone">
+                  <Select
+                    ariaLabel="Your time zone"
+                    value={timezone}
+                    onChange={setTimezone}
+                    options={timezoneOptions}
+                    searchable
+                    searchPlaceholder="Search time zones…"
+                  />
+                </Field>
+              </div>
+              <div id="lesson-week">
+                <LessonWeekPicker
+                  slots={slots}
+                  onChange={setSlots}
+                  perWeek={perWeek}
+                  minutes={schedule?.allottedMinutes ?? 45}
+                />
+              </div>
+            </section>
+
+            <section className="space-y-6">
+              <h2 className="h-block">Who are the lessons for?</h2>
+              <div role="radiogroup" aria-label="Who are the lessons for?" className="flex flex-wrap gap-3">
+                {[false, true].map((child) => (
+                  <button
+                    key={String(child)}
+                    type="button"
+                    role="radio"
+                    aria-checked={forChild === child}
+                    onClick={() => setForChild(child)}
+                    className="pick"
+                  >
+                    {child ? "My child or ward" : "Me"}
+                  </button>
+                ))}
+              </div>
+              {forChild && (
+                <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-4">
+                  <Field label="Child’s name *">
+                    <input
+                      required
+                      maxLength={80}
+                      value={childName}
+                      onChange={(e) => setChildName(e.target.value)}
+                      className="conservatory-input"
+                    />
+                  </Field>
+                  <Field label="Child’s age *">
+                    <input
+                      required
+                      type="number"
+                      min={3}
+                      max={17}
+                      value={childAge}
+                      onChange={(e) => setChildAge(e.target.value)}
+                      className="conservatory-input"
+                    />
+                  </Field>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Field label="Full Name *">
+                <Field label={forChild ? "Your name (parent or guardian) *" : "Your name *"}>
                   <input
                     required
                     autoComplete="name"
@@ -633,17 +669,7 @@ export function RegisterPage() {
                     className="conservatory-input"
                   />
                 </Field>
-                <Field label="Time Zone *">
-                  <Select
-                    ariaLabel="Time Zone"
-                    value={timezone}
-                    onChange={setTimezone}
-                    options={timezoneOptions}
-                    searchable
-                    searchPlaceholder="Search time zones…"
-                  />
-                </Field>
-                <Field label="Previous Musical Experience *">
+                <Field label={forChild ? "Child’s experience *" : "Your experience *"}>
                   <Select
                     ariaLabel="Previous Musical Experience"
                     value={previousExperience}
@@ -653,55 +679,42 @@ export function RegisterPage() {
                 </Field>
               </div>
 
-              <div id="lesson-week" className="py-3">
-                <LessonWeekPicker
-                  slots={slots}
-                  onChange={setSlots}
-                  perWeek={perWeek}
-                  minutes={schedule?.allottedMinutes ?? 45}
-                />
-              </div>
-
-              <Field label="Additional Information (Goals, student age, exam targets, or other times you need)">
+              <Field label="Anything your teacher should know? (optional)">
                 <textarea
                   rows={3}
                   value={additionalInfo}
                   onChange={(e) => setAdditionalInfo(e.target.value)}
-                  placeholder="Optional notes for your assigned teacher…"
+                  maxLength={800}
+                  placeholder="Goals, exams or songs you want to play"
                   className="conservatory-input min-h-[96px]"
                 />
               </Field>
             </section>
           </div>
 
-          {/* Right Ebony Summary Rail */}
-          <aside className="lg:col-span-4 rounded-2xl bg-[var(--stage)] text-[var(--ink-on-dark)] p-6 md:p-7 space-y-5 lg:sticky lg:top-24">
-            <div className="text-[12.5px] font-medium text-[var(--champagne)]">
-              Enrolment Summary
-            </div>
-
+          <aside className="paper tone-pear px-7 py-11 space-y-6 lg:sticky lg:top-24">
             {selectedProgramme && (
-              <div className="space-y-2.5 border-b border-[var(--line-dark)] pb-5">
-                <h2 className="font-editorial text-[22px] leading-snug text-white">
-                  {selectedProgramme.title}
+              <div className="space-y-4" aria-live="polite">
+                <h2 className="text-[22px] font-semibold leading-snug first-letter:uppercase">
+                  {selectedProgramme.tier} {selectedProgramme.instrument}
+                  {slots.hour !== null && slots.days.length === perWeek
+                    ? `, ${formatDays(slots.days, "s")} at ${formatHour(slots.hour)}.`
+                    : `. Choose ${perWeek - slots.days.length} more ${perWeek - slots.days.length === 1 ? "day" : "days"}.`}
                 </h2>
-                <dl className="text-[13px] text-[var(--ink-on-dark-muted)] space-y-1">
-                  <div className="flex justify-between gap-2">
-                    <dt>Duration</dt>
-                    <dd className="text-white">{selectedProgramme.duration}</dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt>Schedule</dt>
-                    <dd className="text-white text-right">{selectedProgramme.lessonFrequency}</dd>
-                  </div>
-                </dl>
+                <p className="price-xl">
+                  {formatMoney(
+                    currency === "USD" ? selectedProgramme.feeUsd : selectedProgramme.feeNgn,
+                    currency,
+                  )}
+                </p>
+                <p className="text-[16px]">{selectedProgramme.duration}</p>
               </div>
             )}
 
             <div className="space-y-3">
               <div>
-                <div className="text-[12px] text-[var(--ink-on-dark-muted)] mb-1.5">Currency</div>
-                <div role="radiogroup" aria-label="Billing currency" className="grid grid-cols-2 gap-2">
+                <div className="font-semibold mb-2">Pay in</div>
+                <div role="radiogroup" aria-label="Billing currency" className="grid grid-cols-2 gap-3">
                   {(["NGN", "USD"] as Currency[]).map((c) => (
                     <button
                       key={c}
@@ -709,63 +722,42 @@ export function RegisterPage() {
                       role="radio"
                       aria-checked={currency === c}
                       onClick={() => setCurrency(c)}
-                      className={`rounded-lg py-2 font-data text-[13px] font-medium border transition-colors cursor-pointer ${
-                        currency === c
-                          ? "bg-[var(--champagne)] text-[var(--stage)] border-[var(--champagne)]"
-                          : "border-white/20 text-white/80 hover:border-white/50"
-                      }`}
+                      className="pick !px-3"
                     >
-                      {c === "NGN" ? "₦ NGN" : "$ USD"}
+                      {c === "NGN" ? "Naira" : "Dollars"}
                     </button>
                   ))}
                 </div>
               </div>
 
-              <div className="rounded-lg border border-white/15 bg-white/5 px-3.5 py-2.5 text-[12.5px] text-[var(--ink-on-dark-muted)]">
-                <span className="font-medium text-white">Accepted methods:</span>{" "}
+              <p className="text-[15px]">
                 {currency === "NGN"
-                  ? "Cards & Nigerian bank transfer"
-                  : "International debit & credit cards"}
-              </div>
+                  ? "Pay by card or Nigerian bank transfer."
+                  : "Pay with an international debit or credit card."}
+              </p>
             </div>
-
-            {selectedProgramme && (
-              <div className="pt-4 border-t border-[var(--line-dark)] flex items-baseline justify-between">
-                <span className="text-[13.5px] text-[var(--ink-on-dark-muted)]">Total Due</span>
-                <span className="font-data text-[26px] font-medium text-white">
-                  {formatMoney(
-                    currency === "USD" ? selectedProgramme.feeUsd : selectedProgramme.feeNgn,
-                    currency,
-                  )}
-                </span>
-              </div>
-            )}
 
             <button
               type="submit"
               disabled={submitting || !selectedProgramme}
-              className="btn-on-dark w-full"
+              className="btn-primary w-full"
             >
               {submitting ? "Saving Registration…" : "Proceed to Payment"}
             </button>
 
-            <div className="flex items-start gap-2 text-[12px] text-[var(--ink-on-dark-muted)] leading-relaxed">
-              <ShieldCheck className="h-4 w-4 text-[var(--champagne)] shrink-0 mt-0.5" />
-              <span>
-                Enrolment is confirmed upon verified payment, with an instant email receipt.
-              </span>
-            </div>
+            <p className="text-[15px]">Your place is confirmed as soon as payment goes through.</p>
           </aside>
         </form>
       )}
-    </div>
+      </div>
+    </>
   );
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block space-y-1.5">
-      <span className="block text-[13px] font-medium text-[var(--ink)]">{label}</span>
+      <span className="block text-[14.5px] font-medium text-[var(--ink)]">{label}</span>
       {children}
     </label>
   );

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { MotionConfig } from "motion/react";
 import { Toaster } from "sonner";
 import { Layout } from "./components/Layout.tsx";
+import { PageHero } from "./components/Paper.tsx";
 import { AppLink, ErrorBoundary } from "./components/StudioPrimitives.tsx";
 import { useApp } from "./lib/context.tsx";
 import { AboutPage } from "./pages/AboutPage.tsx";
@@ -17,7 +18,7 @@ import { RegisterPage } from "./pages/RegisterPage.tsx";
 import { StorePage } from "./pages/StorePage.tsx";
 
 const ROUTE_TITLES: Record<string, string> = {
-  "/": "Shared Soundz Musical Consult — Online Piano & Violin Conservatory",
+  "/": "Shared Soundz Musical Consult — Online Piano & Violin Lessons",
   "/about": "About — Shared Soundz Musical Consult",
   "/academy": "Online Academy — Shared Soundz Musical Consult",
   "/academy/register": "Enrol in Lessons — Shared Soundz Musical Consult",
@@ -32,29 +33,28 @@ const ROUTE_TITLES: Record<string, string> = {
 
 function NotFoundPage({ pathname }: { pathname: string }) {
   return (
-    <section className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-10 py-20 md:py-28">
-      <div className="max-w-lg space-y-5">
-        <p className="font-data text-[13px] text-[var(--brass)]">404 · Page not found</p>
-        <h1 className="font-editorial text-[clamp(36px,5vw,56px)] leading-[1.08] text-[var(--ink)]">
-          We couldn’t find that room in the conservatory.
-        </h1>
-        <p className="text-[15px] text-[var(--ink-muted)] leading-relaxed">
-          No page matches <code className="font-data text-[13px] text-[var(--ink)]">{pathname}</code>.
-          Explore our live online programmes or return to the main studio.
-        </p>
-        <div className="flex flex-wrap gap-3 pt-2">
+    <PageHero
+      tone="coral"
+      title="Wrong note"
+      lead={
+        <>
+          There is no page at <span className="break-all">{pathname}</span>. Try one of these.
+        </>
+      }
+      actions={
+        <>
           <AppLink to="/" className="btn-primary">
-            Return home
+            Go home
           </AppLink>
           <AppLink to="/academy" className="btn-secondary">
-            Browse Academy
+            See courses
           </AppLink>
           <AppLink to="/store" className="btn-secondary">
-            Visit Store
+            Visit the store
           </AppLink>
-        </div>
-      </div>
-    </section>
+        </>
+      }
+    />
   );
 }
 

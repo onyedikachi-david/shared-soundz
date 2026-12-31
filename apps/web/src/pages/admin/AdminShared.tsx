@@ -24,6 +24,7 @@ export interface AdminRegistrationDto {
   assignedTeacherId: string | null;
   lessonLink: string;
   adminNotes: string;
+  additionalInfo?: string;
   createdAt: string;
 }
 
@@ -121,7 +122,7 @@ export function SubTabBar<T extends string>({
     <div
       role="tablist"
       aria-label={label}
-      className="inline-flex flex-wrap gap-1 rounded-full bg-[var(--surface-subtle)] p-1 border border-[var(--line)]"
+      className="flex flex-wrap gap-3"
     >
       {items.map((item) => {
         const active = item.id === value;
@@ -132,15 +133,11 @@ export function SubTabBar<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(item.id)}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors cursor-pointer ${
-              active
-                ? "bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)]"
-                : "text-[var(--ink-muted)] hover:text-[var(--ink)] border border-transparent"
-            }`}
+            className="pick"
           >
             <span>{item.label}</span>
             {item.count !== undefined && (
-              <span className="font-data text-[11px] opacity-75">{item.count}</span>
+              <span className="font-data text-[13px] opacity-75">{item.count}</span>
             )}
           </button>
         );
@@ -172,7 +169,7 @@ export function StatusPill({ value }: { value: string }) {
 
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11.5px] font-medium capitalize whitespace-nowrap ${tone}`}
+      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[13px] font-medium capitalize whitespace-nowrap ${tone}`}
     >
       {value.replace(/_/g, " ")}
     </span>
@@ -195,7 +192,7 @@ export function QueryStateGuard({
   if (isError) {
     return (
       <div className="rounded-2xl border border-[var(--status-danger)]/30 bg-[var(--surface)] p-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-2.5 text-[14px] text-[var(--ink)]">
+        <div className="flex items-center gap-2.5 text-[15.5px] text-[var(--ink)]">
           <AlertCircle className="h-4 w-4 text-[var(--status-danger)] shrink-0" />
           <span>Could not load {label}. Check your connection and try again.</span>
         </div>
@@ -207,7 +204,7 @@ export function QueryStateGuard({
   }
   if (isLoading) {
     return (
-      <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-6 space-y-3 animate-pulse">
+      <div className="card p-6 space-y-3 animate-pulse">
         <div className="h-5 w-48 rounded bg-[var(--surface-subtle)]" />
         <div className="h-10 w-full rounded bg-[var(--surface-subtle)]" />
         <div className="h-10 w-full rounded bg-[var(--surface-subtle)]" />
@@ -253,7 +250,7 @@ export function AdminSearchBar({
           value={search}
           onChange={(e) => onSearch(e.target.value)}
           placeholder={placeholder}
-          className="conservatory-input !pl-9 !pr-8 !py-2 !text-[13px]"
+          className="conservatory-input !pl-9 !pr-8 !py-2 !text-[14.5px]"
         />
         {search && (
           <button
@@ -281,7 +278,7 @@ export function AdminSearchBar({
             size="sm"
             align="end"
             minMenuWidth={180}
-            className="!w-auto !py-2 !pl-3 !pr-2.5 !text-[13px]"
+            className="!w-auto !py-2 !pl-3 !pr-2.5 !text-[14.5px]"
           />
         </div>
       )}
@@ -330,13 +327,13 @@ export function LessonLinkField({
         disabled={saving}
         onChange={(e) => setDraft(e.target.value)}
         placeholder="Paste Meet or Zoom link"
-        className="conservatory-input !w-[210px] !py-1.5 !text-[12.5px]"
+        className="conservatory-input !w-[210px] !py-1.5 !text-[14px]"
       />
       {dirty && (
         <button
           type="submit"
           disabled={saving}
-          className="h-8 rounded-lg bg-[var(--accent)] text-white px-2.5 text-[12px] font-medium hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+          className="h-8 rounded-lg bg-[var(--accent)] text-white px-2.5 text-[14px] font-medium hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
         >
           {saving ? "…" : "Save"}
         </button>
@@ -379,7 +376,7 @@ export function SafeStatusSelect({
         options={options}
         size="sm"
         minMenuWidth={168}
-        className="!w-auto !text-[12.5px]"
+        className="!w-auto !text-[14px]"
       />
       {dirty && (
         <>
@@ -395,7 +392,7 @@ export function SafeStatusSelect({
               }
             }}
             aria-label={`Save ${ariaLabel}`}
-            className="inline-flex items-center gap-1 h-8 rounded-lg bg-[var(--accent)] text-white px-2.5 text-[12px] font-medium hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1 h-8 rounded-lg bg-[var(--accent)] text-white px-2.5 text-[14px] font-medium hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
           >
             <Check className="h-3.5 w-3.5" />
             {saving ? "…" : "Save"}
@@ -405,7 +402,7 @@ export function SafeStatusSelect({
             disabled={saving}
             onClick={() => setDraft(value)}
             aria-label={`Cancel ${ariaLabel}`}
-            className="inline-flex items-center h-8 rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] px-2 text-[12px] text-[var(--ink-2)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+            className="inline-flex items-center h-8 rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] px-2 text-[14px] text-[var(--ink-2)] hover:bg-[var(--surface-subtle)] cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />
           </button>

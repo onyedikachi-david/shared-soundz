@@ -1,8 +1,44 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, FileText, Mic, MicOff, Upload } from "lucide-react";
 import { toast } from "sonner";
+import { Collage, PageHero } from "@/components/Paper.tsx";
 import { IconSwap } from "@/components/StudioPrimitives.tsx";
 import { apiFetch } from "@/lib/api.ts";
+
+const ROLE_NOTES = [
+  {
+    title: "Who we need",
+    items: [
+      "Piano teachers, beginner to advanced",
+      "Violin teachers, beginner to Grade 8",
+      "Music theory and ABRSM or MUSON coaches",
+    ],
+  },
+  {
+    title: "How it works",
+    items: [
+      "Paid per lesson, monthly, in naira or dollars",
+      "Students request their lesson days and times; tell us which you can take",
+      "Part-time or full-time, with billing handled for you",
+    ],
+  },
+  {
+    title: "What you bring",
+    items: [
+      "A music degree, or an ABRSM, MUSON or Trinity grade",
+      "Experience teaching privately or online",
+      "Reliable internet and a camera that shows your hands",
+    ],
+  },
+  {
+    title: "What happens next",
+    items: [
+      "Send the form below and get an email straight away",
+      "If you are shortlisted, teach a 20-minute demo lesson",
+      "Meet your first students",
+    ],
+  },
+];
 
 export function CareersPage() {
   const [fullName, setFullName] = useState("");
@@ -134,65 +170,31 @@ export function CareersPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-10 py-10 md:py-14 space-y-14">
-      {/* Compact Editorial Intro */}
-      <section className="space-y-4 max-w-3xl">
-        <p className="text-[13.5px] font-medium text-[var(--brass)]">
-          Teaching Careers · Remote Faculty
-        </p>
-        <h1 className="font-editorial text-[clamp(36px,4.5vw,56px)] leading-[1.08] text-[var(--ink)]">
-          Teach piano, violin, and music theory online.
-        </h1>
-        <p className="text-[16px] text-[var(--ink-muted)] leading-relaxed">
-          We hire qualified educators who combine conservatory technique with clear, encouraging
-          one-on-one instruction for students across Nigeria, the UK, North America, and Europe.
-        </p>
-      </section>
+    <>
+      <PageHero
+        tone="sugar"
+        title="Teach from your own front room"
+        lead="We hire piano, violin and music theory teachers to give live lessons online."
+        actions={
+          <a href="#apply" className="btn-primary">
+            Apply to teach
+          </a>
+        }
+        aside={
+          <Collage
+            src="/images/violin-lessons.jpg"
+            alt="A violin teacher demonstrating a phrase"
+            mats={["pear", "coral"]}
+          />
+        }
+      />
 
-      {/* Hairline 4-Column Role & Compensation Overview */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border-y border-[var(--line)] divide-y sm:divide-y-0 lg:divide-x divide-[var(--line)]">
-        {[
-          {
-            title: "Open Roles",
-            items: [
-              "Online Piano Teacher (Beginner–Advanced)",
-              "Online Violin Teacher (Beginner–Grade 8)",
-              "Music Theory & ABRSM / MUSON Coach",
-              "Flexible part-time or full-time remote load",
-            ],
-          },
-          {
-            title: "Engagement & Pay",
-            items: [
-              "Per-session teaching rate paid monthly in NGN or USD",
-              "Set your own weekly availability across WAT, GMT, or EST",
-              "Consistent 12-week student allocations",
-              "Lesson scheduling and billing handled by admissions",
-            ],
-          },
-          {
-            title: "Qualifications",
-            items: [
-              "Music degree or ABRSM / MUSON / Trinity grade",
-              "Demonstrated private or online teaching record",
-              "Reliable internet and clear overhead/studio camera",
-              "Punctual attendance and written weekly notes",
-            ],
-          },
-          {
-            title: "Hiring Process",
-            items: [
-              "Submit credentials, biography, and CV below",
-              "Receive email confirmation immediately",
-              "Shortlisted educators teach a 20-minute demo lesson",
-              "Faculty onboarding and student matching",
-            ],
-          },
-        ].map((col) => (
-          <div key={col.title} className="py-7 lg:px-6 first:lg:pl-0 last:lg:pr-0 space-y-3">
-            <h2 className="font-editorial text-[22px] text-[var(--ink)]">{col.title}</h2>
-            <ul className="space-y-1.5 text-[13.5px] text-[var(--ink-muted)] leading-snug list-disc pl-4">
-              {col.items.map((item) => (
+      <section className="wrap-page py-16 md:py-24 grid gap-x-16 gap-y-12 md:grid-cols-2">
+        {ROLE_NOTES.map((n) => (
+          <div key={n.title} className="space-y-4 border-t-2 border-[var(--ink)] pt-5">
+            <h2 className="h-block">{n.title}</h2>
+            <ul className="ticks text-[17px] text-[var(--ink-2)]">
+              {n.items.map((item) => (
                 <li key={item}>{item}</li>
               ))}
             </ul>
@@ -201,29 +203,27 @@ export function CareersPage() {
       </section>
 
       {/* Application Form */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+      <section id="apply" className="pband tone-blue scroll-mt-20">
+        <div className="wrap-page grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
         <div className="lg:col-span-4 space-y-4 lg:sticky lg:top-24">
           <div className="space-y-2">
-            <p className="text-[13px] font-medium text-[var(--brass)]">Educator Application</p>
-            <h2 className="font-editorial text-[32px] leading-[1.1] text-[var(--ink)]">
-              Apply to join faculty.
-            </h2>
-            <p className="text-[14.5px] text-[var(--ink-muted)] leading-relaxed">
-              Every submission is reviewed by our Faculty Lead. Attach your CV in PDF, DOC, or DOCX
-              format (up to 10 MB) and optionally include a playing or teaching clip.
+            <h2 className="h-section">Tell us how you teach</h2>
+            <p className="text-[17px] leading-relaxed">
+              Attach your CV as a PDF or Word file, up to 10 MB. A link to a clip of you playing or
+              teaching helps too.
             </p>
           </div>
 
-          <div className="rounded-2xl bg-[var(--stage)] text-[var(--ink-on-dark)] p-5 space-y-3">
+          <div className="rounded-[20px] bg-[var(--stage)] text-[var(--ink-on-dark)] p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12.5px] font-medium text-[var(--champagne)]">
-                Studio Microphone Check
+              <span className="text-[14px] font-medium text-[var(--champagne)]">
+                Check your microphone
               </span>
               <button
                 type="button"
                 aria-pressed={micActive}
                 onClick={() => void toggleMicCheck()}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/12 hover:bg-white/20 px-3 py-1.5 text-[12px] font-medium text-white transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/12 hover:bg-white/20 px-3 py-1.5 text-[14px] font-medium text-white transition-colors cursor-pointer"
               >
                 <IconSwap swapKey={micActive ? "off" : "on"}>
                   {micActive ? (
@@ -248,7 +248,7 @@ export function CareersPage() {
                 style={{ transform: `scaleX(${micLevel / 100})` }}
               />
             </div>
-            <p className="text-[12px] text-[var(--ink-on-dark-muted)]">
+            <p className="text-[14px] text-[var(--ink-on-dark-muted)]">
               {micActive
                 ? "Speak or play a note — bar movement confirms your studio microphone is picking up audio."
                 : "Optional check to confirm your teaching microphone works before your demo lesson."}
@@ -256,7 +256,7 @@ export function CareersPage() {
           </div>
         </div>
 
-        <div className="lg:col-span-8 bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-6 md:p-9">
+        <div className="lg:col-span-8 card text-[var(--ink)] p-6 md:p-10">
           {submittedMsg ? (
             <div className="py-10 text-center space-y-4 max-w-md mx-auto">
               <div className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--status-ok-soft)] text-[var(--status-ok)]">
@@ -265,7 +265,7 @@ export function CareersPage() {
               <h3 className="font-editorial text-[30px] text-[var(--ink)]">
                 Application Received
               </h3>
-              <p className="text-[14.5px] text-[var(--ink-muted)] leading-relaxed">
+              <p className="text-[16px] text-[var(--ink-muted)] leading-relaxed">
                 {submittedMsg}
               </p>
               <button type="button" onClick={resetForm} className="btn-secondary">
@@ -275,7 +275,7 @@ export function CareersPage() {
           ) : (
             <form onSubmit={(e) => void handleSubmit(e)} className="space-y-6">
               <fieldset className="space-y-4">
-                <legend className="text-[14px] font-semibold text-[var(--ink)]">
+                <legend className="text-[15.5px] font-semibold text-[var(--ink)]">
                   Contact &amp; Location
                 </legend>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -325,7 +325,7 @@ export function CareersPage() {
               </fieldset>
 
               <fieldset className="space-y-4 pt-4 border-t border-[var(--line)]">
-                <legend className="text-[14px] font-semibold text-[var(--ink)]">
+                <legend className="text-[15.5px] font-semibold text-[var(--ink)]">
                   Qualifications &amp; Background
                 </legend>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -391,7 +391,7 @@ export function CareersPage() {
                   </FormLabel>
 
                   <div className="space-y-1.5">
-                    <span className="block text-[13px] font-medium text-[var(--ink)]">
+                    <span className="block text-[14.5px] font-medium text-[var(--ink)]">
                       Upload CV (PDF/DOC/DOCX) *
                     </span>
                     <label
@@ -418,7 +418,7 @@ export function CareersPage() {
                       ) : (
                         <Upload className="h-4 w-4 text-[var(--brass)] shrink-0" />
                       )}
-                      <span className="truncate text-[13.5px] text-[var(--ink-2)]">
+                      <span className="truncate text-[15px] text-[var(--ink-2)]">
                         {cvFile
                           ? cvFile.name
                           : draggingCv
@@ -445,15 +445,16 @@ export function CareersPage() {
             </form>
           )}
         </div>
+        </div>
       </section>
-    </div>
+    </>
   );
 }
 
 function FormLabel({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block space-y-1.5">
-      <span className="block text-[13px] font-medium text-[var(--ink)]">{label}</span>
+      <span className="block text-[14.5px] font-medium text-[var(--ink)]">{label}</span>
       {children}
     </label>
   );

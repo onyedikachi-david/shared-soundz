@@ -2,7 +2,7 @@
 
 ## Visual Direction
 
-**Cut paper.** Torn, layered coloured paper in pear yellow, blue, coral, sugar blue and ink, with rounded lettering. The homepage carries the full expression: a playable paper piano, a stepped term, a weekly timetable and torn sheets. Every other page, including `/account` and `/admin`, uses the same colours, lettering and buttons with plain cards, so forms and tables stay calm.
+**Cut paper.** Torn, layered coloured paper in pear yellow, blue, coral, sugar blue and ink, with rounded lettering. Every page opens on a torn colour field and uses torn sheets for the thing that matters most (a price, the next lesson, a teacher). Forms, tables and records sit on plain `.card` paper so they stay calm.
 
 ## Files
 
@@ -10,6 +10,8 @@
 |---|---|
 | `src/styles/studio.css` | Site-wide tokens, buttons, inputs and the lesson timetable |
 | `src/styles/home.css` | Homepage only, scoped under `.home` with its own tokens |
+| `src/styles/paper.css` | Shared paper parts for every other page: `.phero`, `.paper`, `.pband`, `.torn`, `.pick`, `.card`, `.fold` and the `.tone-*` colours |
+| `src/components/Paper.tsx` | `PageHero`, `Collage` and `LoadError` |
 | `src/styles/torn.css` | Generated torn outlines (`--t*`, `--b*`, `--s*`, `--p*`) and paper textures |
 | `src/lib/schedule.ts` | Lesson days, start times and time-zone wording |
 

@@ -19,7 +19,6 @@ import {
   timeInLagos,
   type LessonSlots,
 } from "@/lib/schedule.ts";
-import "@/styles/torn.css";
 import "@/styles/home.css";
 
 /** Milestones from the 24-lesson curriculum the server schedules. */

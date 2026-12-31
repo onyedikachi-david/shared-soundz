@@ -296,9 +296,9 @@ export function AcademyAdminSection({
             onRetry={onRetry}
             label="courses"
           >
-            <div className="overflow-x-auto rounded-2xl bg-[var(--surface)] border border-[var(--line)]">
-              <table className="w-full text-left text-[13.5px]">
-                <thead className="bg-[var(--canvas)] border-b border-[var(--line)] text-[12px] font-medium text-[var(--ink-muted)]">
+            <div className="overflow-x-auto card">
+              <table className="w-full text-left text-[15px]">
+                <thead className="bg-[var(--canvas)] border-b border-[var(--line)] text-[14px] font-medium text-[var(--ink-muted)]">
                   <tr>
                     <th className="py-3.5 px-5">Course</th>
                     <th className="py-3.5 px-4">Pace</th>
@@ -321,14 +321,14 @@ export function AcademyAdminSection({
                       <tr key={p.id} className="hover:bg-[var(--canvas)]/60">
                         <td className="py-4 px-5">
                           <div className="font-medium text-[var(--ink)]">{p.title}</div>
-                          <div className="text-[12px] capitalize text-[var(--ink-muted)]">
-                            {p.instrument} · {p.tier}
-                            {p.enrolledCount ? ` · ${p.enrolledCount} enrolled` : ""}
+                          <div className="text-[14px] capitalize text-[var(--ink-muted)]">
+                            {p.instrument}, {p.tier}
+                            {p.enrolledCount ? `, ${p.enrolledCount} enrolled` : ""}
                           </div>
                         </td>
                         <td className="py-4 px-4 text-[var(--ink-2)]">
                           <div>{p.duration}</div>
-                          <div className="text-[12px] text-[var(--ink-muted)]">
+                          <div className="text-[14px] text-[var(--ink-muted)]">
                             {p.lessonFrequency}
                           </div>
                         </td>
@@ -336,7 +336,7 @@ export function AcademyAdminSection({
                           <div className="font-medium text-[var(--ink)]">
                             {formatMoney(p.feeNgn, "NGN")}
                           </div>
-                          <div className="text-[12px] text-[var(--ink-muted)]">
+                          <div className="text-[14px] text-[var(--ink-muted)]">
                             {formatMoney(p.feeUsd, "USD")}
                           </div>
                         </td>
@@ -348,7 +348,7 @@ export function AcademyAdminSection({
                             <button
                               type="button"
                               onClick={() => openEditCourse(p)}
-                              className="inline-flex items-center gap-1 min-h-9 rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] px-2.5 text-[12px] font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                              className="inline-flex items-center gap-1 min-h-9 rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] px-2.5 text-[14px] font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
                             >
                               <Pencil className="h-3.5 w-3.5" />
                               Edit
@@ -356,7 +356,7 @@ export function AcademyAdminSection({
                             <button
                               type="button"
                               onClick={() => void toggleArchive(p)}
-                              className="inline-flex items-center gap-1 min-h-9 rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] px-2.5 text-[12px] font-medium text-[var(--ink-2)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                              className="inline-flex items-center gap-1 min-h-9 rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] px-2.5 text-[14px] font-medium text-[var(--ink-2)] hover:bg-[var(--surface-subtle)] cursor-pointer"
                             >
                               {p.active ? (
                                 <>
@@ -406,9 +406,9 @@ export function AcademyAdminSection({
             onRetry={onRetry}
             label="student enrolments"
           >
-            <div className="overflow-x-auto rounded-2xl bg-[var(--surface)] border border-[var(--line)]">
-              <table className="w-full text-left text-[13px]">
-                <thead className="bg-[var(--canvas)] border-b border-[var(--line)] text-[12px] font-medium text-[var(--ink-muted)]">
+            <div className="overflow-x-auto card">
+              <table className="w-full text-left text-[14.5px]">
+                <thead className="bg-[var(--canvas)] border-b border-[var(--line)] text-[14px] font-medium text-[var(--ink-muted)]">
                   <tr>
                     <th className="py-3.5 px-5">Student</th>
                     <th className="py-3.5 px-4">Course &amp; Schedule</th>
@@ -432,16 +432,21 @@ export function AcademyAdminSection({
                       <tr key={r.id} className="hover:bg-[var(--canvas)]/60">
                         <td className="py-4 px-5">
                           <div className="font-medium text-[var(--ink)]">{r.fullName}</div>
-                          <div className="text-[12px] text-[var(--ink-muted)]">{r.email}</div>
-                          <div className="font-data text-[11px] text-[var(--ink-muted)] mt-0.5">
+                          <div className="text-[14px] text-[var(--ink-muted)]">{r.email}</div>
+                          {r.additionalInfo && (
+                            <p className="mt-1 max-w-[260px] whitespace-pre-line text-[14.5px] text-[var(--ink-2)]">
+                              {r.additionalInfo}
+                            </p>
+                          )}
+                          <div className="font-data text-[13px] text-[var(--ink-muted)] mt-0.5">
                             {r.reference}
                           </div>
                         </td>
                         <td className="py-4 px-4">
                           <div className="capitalize font-medium text-[var(--ink)]">
-                            {r.instrument} · {r.tier}
+                            {r.instrument}, {r.tier}
                           </div>
-                          <div className="text-[12px] text-[var(--ink-muted)]">
+                          <div className="text-[14px] text-[var(--ink-muted)]">
                             {r.preferredDays}, {r.preferredTime} ({r.timezone})
                           </div>
                         </td>
@@ -519,7 +524,7 @@ export function AcademyAdminSection({
         }
       >
         <form id="admin-course-form" onSubmit={(e) => void saveCourse(e)} className="space-y-4">
-          <label className="block space-y-1.5 text-[13px] font-medium">
+          <label className="block space-y-1.5 text-[14.5px] font-medium">
             Course Title *
             <input
               required
@@ -531,7 +536,7 @@ export function AcademyAdminSection({
           </label>
 
           <div className="grid grid-cols-2 gap-3">
-            <label className="block space-y-1.5 text-[13px] font-medium">
+            <label className="block space-y-1.5 text-[14.5px] font-medium">
               Instrument *
               <Select
                 ariaLabel="Instrument"
@@ -546,7 +551,7 @@ export function AcademyAdminSection({
                 ]}
               />
             </label>
-            <label className="block space-y-1.5 text-[13px] font-medium">
+            <label className="block space-y-1.5 text-[14.5px] font-medium">
               Tier *
               <Select
                 ariaLabel="Tier"
@@ -561,7 +566,7 @@ export function AcademyAdminSection({
             </label>
           </div>
 
-          <label className="block space-y-1.5 text-[13px] font-medium">
+          <label className="block space-y-1.5 text-[14.5px] font-medium">
             Overview *
             <textarea
               required
@@ -573,7 +578,7 @@ export function AcademyAdminSection({
           </label>
 
           <div className="grid grid-cols-2 gap-3">
-            <label className="block space-y-1.5 text-[13px] font-medium">
+            <label className="block space-y-1.5 text-[14.5px] font-medium">
               Fee (NGN) *
               <input
                 required
@@ -584,7 +589,7 @@ export function AcademyAdminSection({
                 className="conservatory-input font-data"
               />
             </label>
-            <label className="block space-y-1.5 text-[13px] font-medium">
+            <label className="block space-y-1.5 text-[14.5px] font-medium">
               Fee (USD) *
               <input
                 required
@@ -598,7 +603,7 @@ export function AcademyAdminSection({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block space-y-1.5 text-[13px] font-medium">
+            <label className="block space-y-1.5 text-[14.5px] font-medium">
               Duration *
               <input
                 required
@@ -607,7 +612,7 @@ export function AcademyAdminSection({
                 className="conservatory-input"
               />
             </label>
-            <label className="block space-y-1.5 text-[13px] font-medium">
+            <label className="block space-y-1.5 text-[14.5px] font-medium">
               Lesson Frequency *
               <input
                 required
@@ -618,7 +623,7 @@ export function AcademyAdminSection({
             </label>
           </div>
 
-          <label className="block space-y-1.5 text-[13px] font-medium">
+          <label className="block space-y-1.5 text-[14.5px] font-medium">
             Class Format *
             <input
               required
@@ -628,7 +633,7 @@ export function AcademyAdminSection({
             />
           </label>
 
-          <label className="block space-y-1.5 text-[13px] font-medium">
+          <label className="block space-y-1.5 text-[14.5px] font-medium">
             Learning Objectives (one per line)
             <textarea
               rows={3}
@@ -639,7 +644,7 @@ export function AcademyAdminSection({
             />
           </label>
 
-          <label className="block space-y-1.5 text-[13px] font-medium">
+          <label className="block space-y-1.5 text-[14.5px] font-medium">
             Programme Benefits (one per line)
             <textarea
               rows={3}
@@ -650,7 +655,7 @@ export function AcademyAdminSection({
             />
           </label>
 
-          <label className="block space-y-1.5 text-[13px] font-medium">
+          <label className="block space-y-1.5 text-[14.5px] font-medium">
             Student Requirements (one per line)
             <textarea
               rows={3}
@@ -661,7 +666,7 @@ export function AcademyAdminSection({
             />
           </label>
 
-          <label className="inline-flex items-center gap-2 text-[13.5px] font-medium text-[var(--ink)] cursor-pointer">
+          <label className="inline-flex items-center gap-2 text-[15px] font-medium text-[var(--ink)] cursor-pointer">
             <input
               type="checkbox"
               checked={draft.active}

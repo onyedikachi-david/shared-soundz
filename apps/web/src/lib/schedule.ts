@@ -1,12 +1,12 @@
 import { parseProgrammeSchedule } from "@shared-soundz/core";
 import type { ProgrammeDto } from "./api.ts";
 
-/** Days and start times students can ask for. Edit these to match real teaching hours. */
-export const LESSON_DAYS = [1, 2, 3, 4, 5, 6];
+/** Students, or the parents booking for them, may ask for any day and any of these start times. */
+export const LESSON_DAYS = [1, 2, 3, 4, 5, 6, 0];
 export const DAY_PARTS = [
-  { id: "morning", label: "Morning", hours: [8, 9, 10, 11] },
-  { id: "afternoon", label: "Afternoon", hours: [12, 13, 14, 15] },
-  { id: "evening", label: "Evening", hours: [16, 17, 18, 19, 20] },
+  { id: "morning", label: "Morning", hours: [6, 7, 8, 9, 10, 11] },
+  { id: "afternoon", label: "Afternoon", hours: [12, 13, 14, 15, 16] },
+  { id: "evening", label: "Evening", hours: [17, 18, 19, 20, 21, 22] },
 ] as const;
 
 const LESSON_HOURS: number[] = DAY_PARTS.flatMap((p) => [...p.hours]);
@@ -62,7 +62,7 @@ export function scheduleOf(p: Pick<ProgrammeDto, "duration" | "lessonFrequency">
 const joinWords = (words: string[]) =>
   words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 
-const inWeekOrder = (days: number[]) => [...days].sort((a, b) => a - b);
+const inWeekOrder = (days: number[]) => LESSON_DAYS.filter((d) => days.includes(d));
 
 /** "Tuesday and Thursday", the wording the server reads back into weekdays. */
 export const formatDays = (days: number[], suffix = "") =>
@@ -156,7 +156,7 @@ export function registerLink(programmeId: string, slots: LessonSlots, timeZone: 
 export function slotsFromQuery(q: URLSearchParams): LessonSlots {
   const hour = q.has("time") ? Number(q.get("time")) : null;
   return {
-    days: [...new Set((q.get("days") ?? "").split("-").map(Number))].filter((d) =>
+    days: [...new Set((q.get("days") ?? "").match(/\d+/g)?.map(Number))].filter((d) =>
       LESSON_DAYS.includes(d),
     ),
     hour: hour !== null && LESSON_HOURS.includes(hour) ? hour : null,

@@ -17,6 +17,7 @@ import {
 import { toast } from "sonner";
 import { formatMoney, type Currency } from "@shared-soundz/core";
 import { AppLink, BrandMark, ConservatoryImage } from "@/components/StudioPrimitives.tsx";
+import { PageHero } from "@/components/Paper.tsx";
 import { ChangePasswordCard } from "@/components/ChangePasswordCard.tsx";
 import { Select } from "@/components/Select.tsx";
 import { rememberVerificationToken, VerifyEmailBanner } from "@/components/VerifyEmailBanner.tsx";
@@ -128,12 +129,12 @@ function fmtTimeRange(startIso: string, endIso: string, timeZone?: string) {
   const e = new Date(endIso);
   if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return "";
   const opts: Intl.DateTimeFormatOptions = {
-    hour: "2-digit",
+    hour: "numeric",
     minute: "2-digit",
-    hour12: false,
+    hour12: true,
     timeZone,
   };
-  return `${s.toLocaleTimeString("en-GB", opts)}–${e.toLocaleTimeString("en-GB", opts)}`;
+  return `${s.toLocaleTimeString("en-GB", opts)} to ${e.toLocaleTimeString("en-GB", opts)}`;
 }
 
 export function AccountPage() {
@@ -251,8 +252,8 @@ export function AccountPage() {
       });
       toast.success(
         nextDone
-          ? `Class ${String(session.sessionNumber).padStart(2, "0")} marked complete`
-          : `Class ${String(session.sessionNumber).padStart(2, "0")} unmarked`,
+          ? `Lesson ${session.sessionNumber} marked as done`
+          : `Lesson ${session.sessionNumber} is no longer marked as done`,
       );
     } catch (err) {
       void qc.invalidateQueries({ queryKey: ["account-overview"] });
@@ -358,240 +359,159 @@ export function AccountPage() {
 
   if (!user) {
     return (
-      <main
-        id="main-content"
-        className="min-h-svh bg-[var(--canvas)] flex flex-col items-center justify-center px-5 py-20 text-center space-y-5"
-      >
-        <AppLink to="/" className="inline-flex items-center gap-2.5 mb-2">
-          <BrandMark size={30} />
-          <span className="font-editorial text-[20px] text-[var(--ink)]">Shared Soundz</span>
-        </AppLink>
-        <p className="text-[13px] font-medium text-[var(--brass)]">Student Studio</p>
-        <h1 className="font-editorial text-[44px] leading-[1.06] text-[var(--ink)]">
-          Sign in to your studio.
-        </h1>
-        <p className="text-[15px] text-[var(--ink-muted)] max-w-sm leading-relaxed">
-          Access your 12-week timetable, private Google Meet rooms, class progress, and store
-          orders.
-        </p>
-        <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
-          <AppLink to="/login" className="btn-primary">
-            Sign in
-            <ArrowUpRight className="h-4 w-4" />
-          </AppLink>
-          <AppLink to="/" className="btn-secondary">
-            Return to site
-          </AppLink>
-        </div>
+      <main id="main-content" className="min-h-svh bg-[var(--canvas)]">
+        <PageHero
+          tone="blue"
+          title="Your lessons are inside"
+          lead="Sign in to see your timetable, join a lesson or follow an order."
+          actions={
+            <>
+              <AppLink to="/login" className="btn-on-dark">
+                Sign in
+              </AppLink>
+              <AppLink to="/" className="textlink">
+                Back to the website
+              </AppLink>
+            </>
+          }
+        />
       </main>
     );
   }
 
-  const heroImage =
-    activeReg?.instrument === "violin" ? "/images/violin-lessons.jpg" : "/images/piano-lessons.jpg";
   const visibleSessions = showAllWeeks ? sessions : currentWeekSessions;
 
   return (
     <div className="min-h-svh bg-[var(--canvas)] text-[var(--ink)]">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-full focus:bg-[var(--stage)] focus:px-4 focus:py-2.5 focus:text-[13px] focus:font-medium focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-full focus:bg-[var(--stage)] focus:px-4 focus:py-2.5 focus:text-[14.5px] focus:font-medium focus:text-white"
       >
         Skip to main content
       </a>
 
-      <main
-        id="main-content"
-        className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-10 py-6 md:py-10 space-y-8"
-      >
-        {/* 1. Calm Conservatory Student Header */}
-        <section className="relative rounded-2xl overflow-hidden bg-[var(--stage)] text-[var(--ink-on-dark)] border border-[var(--line-strong)]">
-          <ConservatoryImage
-            src={heroImage}
-            alt=""
-            aria-hidden="true"
-            loading="eager"
-            className="absolute inset-0 w-full h-full object-cover object-center opacity-35"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-r from-[var(--stage)] via-[var(--stage)]/90 to-[var(--stage)]/65"
-          />
+      <header className="sticky top-0 z-40 bg-[var(--pear)]">
+        <div className="wrap-page h-16 flex items-center justify-between gap-3">
+          <AppLink to="/" className="inline-flex items-center gap-2.5 min-w-0">
+            <BrandMark size={28} />
+            <span className="hidden sm:inline font-editorial text-[24px] whitespace-nowrap">
+              Shared Soundz
+            </span>
+          </AppLink>
+          <nav aria-label="Account" className="flex items-center gap-x-4 sm:gap-x-6 text-[16px]">
+            <AppLink to="/store" className="textlink">
+              Store
+            </AppLink>
+            {user.role === "admin" && (
+              <AppLink to="/admin" className="textlink">
+                Admin
+              </AppLink>
+            )}
+            <button type="button" onClick={() => void logout()} className="textlink whitespace-nowrap">
+              Sign out
+            </button>
+          </nav>
+        </div>
+      </header>
 
-          <div className="relative z-10 p-6 sm:p-8 lg:p-10 space-y-8">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <AppLink to="/" className="inline-flex items-center gap-2.5 text-left">
-                  <BrandMark inverted size={26} />
-                  <span className="font-editorial text-[19px] text-white">Shared Soundz</span>
-                </AppLink>
-                <span aria-hidden="true" className="text-white/25">
-                  /
-                </span>
-                <span className="text-[12.5px] font-medium text-[var(--champagne)]">
-                  {activeReg ? activeReg.programmeTitle : "Student Studio"}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
+      <main id="main-content">
+        <section className="phero tone-blue">
+          <div className="wrap-page phero-in lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
+            <div className="min-w-0 space-y-6">
+              <h1>Hello, {user.name.split(" ")[0]}</h1>
+              {activeReg ? (
+                <>
+                  <p className="lead !mt-0">
+                    {activeReg.programmeTitle}. {activeReg.preferredDays} at{" "}
+                    {activeReg.preferredTime}, {activeReg.timezone || user.timezone} time.
+                  </p>
+                  <div className="max-w-md space-y-2.5">
+                    <div
+                      role="progressbar"
+                      aria-label="Lessons done"
+                      aria-valuemin={0}
+                      aria-valuemax={sessions.length}
+                      aria-valuenow={completedCount}
+                      className="h-4 rounded-full bg-[var(--stage)] overflow-hidden"
+                    >
+                      <div
+                        className="h-full w-full origin-left bg-[var(--pear)] transition-transform duration-200"
+                        style={{ transform: `scaleX(${progressRatio})` }}
+                      />
+                    </div>
+                    <p className="text-[17px] font-semibold">
+                      {completedCount} of {sessions.length} lessons done. Term ends{" "}
+                      {fmtCompactDate(activeReg.termEnd, lessonZone)}.
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <p className="lead !mt-0">You have no lessons booked yet.</p>
+              )}
+              <div className="flex flex-wrap items-center gap-4">
                 {regs.length > 1 && (
                   <Select
-                    ariaLabel="Switch enrolment"
+                    ariaLabel="Switch course"
                     value={activeReg?.id ?? ""}
                     onChange={setSelectedRegId}
                     variant="dark"
                     shape="pill"
-                    align="end"
                     minMenuWidth={220}
-                    options={regs.map((r) => ({
-                      value: r.id,
-                      label: r.programmeTitle,
-                    }))}
+                    className="!w-auto"
+                    options={regs.map((r) => ({ value: r.id, label: r.programmeTitle }))}
                   />
                 )}
                 <AppLink
                   to="/academy/register"
-                  className="inline-flex items-center gap-1.5 h-9 rounded-full bg-[var(--stage-elevated)] border border-white/20 px-3.5 text-[12.5px] font-medium text-white hover:bg-white/15 transition-colors"
+                  className={activeReg ? "textlink" : "btn-on-dark"}
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  Enrol
+                  {activeReg ? "Book another course" : "Book your lessons"}
                 </AppLink>
-                {user.role === "admin" && (
-                  <AppLink
-                    to="/admin"
-                    className="inline-flex items-center gap-1.5 h-9 rounded-full bg-[var(--stage-elevated)] border border-white/20 px-3.5 text-[12.5px] font-medium text-[var(--champagne)] hover:bg-white/15 transition-colors"
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    Admin
-                  </AppLink>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void logout()}
-                  className="inline-flex items-center gap-1.5 h-9 rounded-full border border-white/20 px-3.5 text-[12.5px] font-medium text-white/85 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  Sign out
-                </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end">
-              <div className="lg:col-span-7 space-y-2">
-                <h1 className="font-editorial text-[clamp(36px,4.5vw,54px)] leading-[1.04] text-white">
-                  {user.name}
-                </h1>
-                <p className="text-[14px] text-[var(--ink-on-dark-muted)] flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                  <span>{user.email}</span>
-                  {activeReg && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        {activeReg.preferredDays}, {activeReg.preferredTime}
-                      </span>
-                    </>
-                  )}
-                  {(activeReg?.timezone || user.timezone) && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>{activeReg?.timezone || user.timezone}</span>
-                    </>
-                  )}
+            {activeReg && nextSession && (
+              <div className="paper tone-pear px-8 py-12 sm:p-14 space-y-5">
+                <h2 className="text-[20px] font-semibold">Your next lesson</h2>
+                <p className="text-[clamp(1.875rem,3vw,2.75rem)] font-bold leading-[1.02] tracking-tight">
+                  {new Date(nextSession.scheduledStart).toLocaleDateString("en-GB", {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                    timeZone: lessonZone,
+                  })}
+                {" "}
+                  <span className="whitespace-nowrap">
+                    at{" "}
+                    {new Date(nextSession.scheduledStart).toLocaleTimeString("en-GB", {
+                      hour: "numeric",
+                      minute: "2-digit",
+                      hour12: true,
+                      timeZone: lessonZone,
+                    })}
+                  </span>
                 </p>
-              </div>
-
-              {activeReg && nextSession ? (
-                <div className="lg:col-span-5 rounded-xl bg-[var(--stage-elevated)] border border-[var(--line-dark)] p-5 space-y-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-2 text-[12px]">
-                      <span className="font-medium text-[var(--champagne)]">
-                        Up Next · Week {String(nextSession.weekNumber).padStart(2, "0")}, Class{" "}
-                        {String(nextSession.sessionNumber).padStart(2, "0")}
-                      </span>
-                      <span className="font-data text-[var(--ink-on-dark-muted)]">
-                        {nextSession.allottedMinutes}m
-                      </span>
-                    </div>
-                    <div className="text-[16px] font-medium text-white leading-snug">
-                      {nextSession.topic}
-                    </div>
-                    <div className="font-data text-[12.5px] text-[var(--ink-on-dark-muted)]">
-                      {fmtShortDate(nextSession.scheduledStart, lessonZone)} ·{" "}
-                      {fmtTimeRange(nextSession.scheduledStart, nextSession.scheduledEnd, lessonZone)}
-                    </div>
-                  </div>
-
-                  {nextSession.meetUrl ? (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleJoinMeet(nextSession)}
-                      className="btn-on-dark flex-1 !min-h-10 !py-2"
-                    >
-                      <Video className="h-4 w-4" strokeWidth={2} />
-                      <span>Join lesson</span>
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyMeet(nextSession)}
-                      aria-label="Copy lesson link"
-                      className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/20 text-white hover:bg-white/10 transition-colors cursor-pointer"
-                    >
-                      {copiedId === nextSession.id ? (
-                        <Check className="h-4 w-4 text-[var(--champagne)]" strokeWidth={2.2} />
-                      ) : (
-                        <Copy className="h-4 w-4" strokeWidth={1.8} />
-                      )}
-                    </button>
-                  </div>
-                  ) : (
-                    <p className="text-[13px] leading-relaxed text-[var(--ink-on-dark-muted)]">
-                      Your coordinator will add the lesson link here before class.
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <div className="lg:col-span-5 flex lg:justify-end">
-                  <AppLink to="/academy/register" className="btn-on-dark">
-                    Begin a 12-Week Term
-                    <ArrowUpRight className="h-4 w-4" />
-                  </AppLink>
-                </div>
-              )}
-            </div>
-
-            {activeReg && (
-              <div className="pt-5 border-t border-[var(--line-dark)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px] text-[var(--ink-on-dark-muted)]">
-                  <span>
-                    Term:{" "}
-                    <strong className="font-medium text-white">
-                      {fmtCompactDate(activeReg.termStart, lessonZone)} — {fmtCompactDate(activeReg.termEnd, lessonZone)}
-                    </strong>
-                  </span>
-                  <span className="font-data">
-                    {activeReg.programmeDuration} ·{" "}
-                    {Math.round((sessions.length * activeReg.allottedMinutes) / 60)} hrs
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-3 sm:min-w-[240px]">
-                  <div className="flex-1 h-1.5 rounded-full bg-white/15 overflow-hidden">
-                    <div
-                      className="h-full w-full origin-left rounded-full bg-[var(--champagne)] transition-transform duration-200"
-                      style={{ transform: `scaleX(${progressRatio})` }}
-                    />
-                  </div>
-                  <span className="font-data text-[12.5px] font-medium text-white shrink-0">
-                    {completedCount}/{sessions.length}
-                  </span>
-                </div>
+                <p className="text-[18px]">{nextSession.topic}</p>
+                {nextSession.meetUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleJoinMeet(nextSession)}
+                    className="btn-primary"
+                  >
+                    <Video className="h-4 w-4" aria-hidden="true" />
+                    Join lesson
+                  </button>
+                ) : (
+                  <p className="text-[16px] font-semibold">
+                    Your lesson link will appear here before class.
+                  </p>
+                )}
               </div>
             )}
           </div>
         </section>
 
+        <div className="wrap-page py-12 md:py-16 space-y-10">
         <VerifyEmailBanner />
 
         {/* 2. Error / Loading / Main Workspace */}
@@ -603,7 +523,7 @@ export function AccountPage() {
                 <h2 className="font-editorial text-[24px] text-[var(--ink)]">
                   Unable to load your studio records
                 </h2>
-                <p className="text-[14px] text-[var(--ink-muted)]">
+                <p className="text-[15.5px] text-[var(--ink-muted)]">
                   We could not reach the server to fetch your timetable and orders.
                 </p>
               </div>
@@ -620,17 +540,12 @@ export function AccountPage() {
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             {/* LEFT MAIN STAGE (8 cols): Focused Weekly Lesson Timeline */}
-            <div className="lg:col-span-8 space-y-6">
+            <div className="lg:col-span-8 space-y-6 min-w-0">
               {activeReg && sessions.length > 0 ? (
-                <section className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-5 sm:p-6 space-y-5">
+                <section className="space-y-6">
                   <div className="flex flex-wrap items-end justify-between gap-4">
                     <div>
-                      <h2 className="font-editorial text-[28px] leading-tight text-[var(--ink)]">
-                        Class Timeline
-                      </h2>
-                      <p className="text-[13.5px] text-[var(--ink-muted)] mt-0.5">
-                        Review weekly lessons, check off completed classes, and join your lessons.
-                      </p>
+                      <h2 className="h-section">Your lessons</h2>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -658,7 +573,7 @@ export function AccountPage() {
                               const doneInWeek = items.filter((s) => s.studentMarkedDone).length;
                               return {
                                 value: String(weekNum),
-                                label: `Week ${String(weekNum).padStart(2, "0")} (${doneInWeek}/${items.length})`,
+                                label: `Week ${weekNum} (${doneInWeek} of ${items.length} done)`,
                               };
                             })}
                           />
@@ -677,166 +592,125 @@ export function AccountPage() {
                       <button
                         type="button"
                         onClick={() => setShowAllWeeks((v) => !v)}
-                        className="btn-secondary !min-h-10 !py-1.5 !px-3.5 !text-[13px]"
+                        className="btn-secondary !min-h-10 !py-1.5 !px-3.5 !text-[14.5px]"
                       >
                         {showAllWeeks
-                          ? `Focus Week ${String(selectedWeek).padStart(2, "0")}`
-                          : `All ${sessions.length} classes`}
+                          ? `Show week ${selectedWeek}`
+                          : `Show all ${sessions.length}`}
                       </button>
                     </div>
                   </div>
 
                   {/* Lesson Rows (clean focused view or compact all-classes index) */}
-                  <div className="divide-y divide-[var(--line)] border-t border-[var(--line)]">
+                  <ol className="card divide-y-2 divide-[var(--line)] px-5 sm:px-7">
                     {visibleSessions.map((session) => {
                       const done = session.studentMarkedDone;
                       const isNext = nextSession?.id === session.id && !done;
+                      const start = new Date(session.scheduledStart);
+                      const status = attendanceNote(session);
                       return (
-                        <div
-                          key={session.id}
-                          className="py-5 first:pt-5 last:pb-1 flex flex-col gap-3"
-                        >
-                          <div className="flex items-start gap-3.5">
-                            <button
-                              type="button"
-                              disabled={togglingId === session.id}
-                              onClick={() => void handleToggleDone(session)}
-                              aria-label={
-                                done
-                                  ? `Unmark Class ${session.sessionNumber} as completed`
-                                  : `Mark Class ${session.sessionNumber} as completed`
-                              }
-                              aria-pressed={done}
-                              className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full border transition-colors cursor-pointer ${
-                                done
-                                  ? "bg-[var(--accent)] border-[var(--accent)] text-white"
-                                  : "bg-[var(--surface)] border-[var(--line-strong)] text-transparent hover:border-[var(--accent)]"
-                              }`}
-                            >
-                              <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
-                            </button>
-
-                            <div className="flex-1 min-w-0 space-y-1">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex flex-wrap items-center gap-2 font-data text-[12px] text-[var(--ink-muted)]">
-                                  <span>
-                                    Week {String(session.weekNumber).padStart(2, "0")} · Class{" "}
-                                    {String(session.sessionNumber).padStart(2, "0")}
-                                  </span>
-                                  {isNext && (
-                                    <span className="rounded-full bg-[var(--accent-soft)] text-[var(--accent)] px-2 py-0.5 font-sans text-[11px] font-medium">
-                                      Up next
-                                    </span>
-                                  )}
-                                </div>
-                                <MeetStatusText session={session} />
-                              </div>
-
-                              <h3
-                                className={`text-[16px] leading-snug ${
-                                  done
-                                    ? "line-through text-[var(--ink-muted)]"
-                                    : "text-[var(--ink)] font-medium"
-                                }`}
+                        <li key={session.id} className="py-6 flex items-start gap-4 sm:gap-6">
+                          <div
+                            className={`paper datebit ${isNext ? "tone-coral" : done ? "tone-sugar" : "tone-pear"}`}
+                          >
+                            <span>
+                              {start.toLocaleDateString("en-GB", {
+                                weekday: "short",
+                                timeZone: lessonZone,
+                              })}
+                            </span>
+                            <b>
+                              {start.toLocaleDateString("en-GB", {
+                                day: "numeric",
+                                timeZone: lessonZone,
+                              })}
+                            </b>
+                          </div>
+                          <div className="flex-1 min-w-0 space-y-2">
+                            <h3 className="text-[19px] font-semibold leading-snug">
+                              {session.sessionNumber}. {session.topic}
+                            </h3>
+                            <p className="text-[16px] text-[var(--ink-2)]">
+                              {start.toLocaleDateString("en-GB", {
+                                month: "long",
+                                timeZone: lessonZone,
+                              })}
+                              , {fmtTimeRange(session.scheduledStart, session.scheduledEnd, lessonZone)}
+                            </p>
+                            {status && <p className="text-[15px] font-semibold">{status}</p>}
+                            {!showAllWeeks && !session.meetUrl && !done && (
+                              <p className="text-[16px] text-[var(--ink-muted)]">
+                                Lesson link coming soon
+                              </p>
+                            )}
+                            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1">
+                              {!showAllWeeks && session.meetUrl && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleJoinMeet(session)}
+                                    className={isNext ? "btn-primary" : "btn-secondary"}
+                                  >
+                                    Join lesson
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleCopyMeet(session)}
+                                    className="textlink"
+                                  >
+                                    {copiedId === session.id ? "Copied" : "Copy link"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={syncingId === session.id}
+                                    onClick={() => void handleSyncMeet(session)}
+                                    className="textlink"
+                                  >
+                                    {syncingId === session.id ? "Checking…" : "Check attendance"}
+                                  </button>
+                                </>
+                              )}
+                              <button
+                                type="button"
+                                disabled={togglingId === session.id}
+                                onClick={() => void handleToggleDone(session)}
+                                aria-pressed={done}
+                                aria-label={`Lesson ${session.sessionNumber} done`}
+                                className="textlink"
                               >
-                                {session.topic}
-                              </h3>
-
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--ink-muted)] font-data">
-                                <span>{fmtShortDate(session.scheduledStart, lessonZone)}</span>
-                                <span aria-hidden="true">·</span>
-                                <span className="inline-flex items-center gap-1">
-                                  <Clock className="h-3.5 w-3.5" />
-                                  {fmtTimeRange(session.scheduledStart, session.scheduledEnd, lessonZone)} (
-                                  {session.allottedMinutes}m)
-                                </span>
-                              </div>
+                                {done ? "Done. Undo?" : "Mark as done"}
+                              </button>
                             </div>
                           </div>
-
-                          {!showAllWeeks && !session.meetUrl && (
-                            <p className="pl-9 text-[13px] text-[var(--ink-muted)]">
-                              Lesson link coming soon
-                            </p>
-                          )}
-                          {!showAllWeeks && session.meetUrl && (
-                            <div className="pl-9 flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => void handleJoinMeet(session)}
-                                className="btn-dark !min-h-9 !py-1.5 !px-3.5 !text-[12.5px]"
-                              >
-                                <Video className="h-3.5 w-3.5 text-[var(--champagne)]" />
-                                <span>Join lesson</span>
-                                <ArrowUpRight className="h-3 w-3 opacity-75" />
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => void handleCopyMeet(session)}
-                                className="btn-secondary !min-h-9 !py-1.5 !px-3 !text-[12.5px]"
-                              >
-                                {copiedId === session.id ? (
-                                  <>
-                                    <Check className="h-3.5 w-3.5 text-[var(--accent)]" />
-                                    <span>Copied</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="h-3.5 w-3.5" />
-                                    <span>Copy link</span>
-                                  </>
-                                )}
-                              </button>
-
-                              <button
-                                type="button"
-                                disabled={syncingId === session.id}
-                                onClick={() => void handleSyncMeet(session)}
-                                className="inline-flex items-center gap-1.5 min-h-9 rounded-full px-3 text-[12.5px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] disabled:opacity-45 cursor-pointer"
-                              >
-                                <RefreshCw
-                                  className={`h-3.5 w-3.5 ${
-                                    syncingId === session.id ? "animate-spin" : ""
-                                  }`}
-                                />
-                                <span>Sync attendance</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                        </li>
                       );
                     })}
-                  </div>
+                  </ol>
                 </section>
               ) : (
-                <section className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-8 space-y-3">
-                  <h2 className="font-editorial text-[28px] leading-tight text-[var(--ink)]">
-                    Your studio timetable awaits.
-                  </h2>
-                  <p className="text-[14.5px] text-[var(--ink-muted)] max-w-md leading-relaxed">
-                    Once your enrolment payment is confirmed, your 12-week schedule and student
-                    checklist appear here. Your coordinator then adds your lesson link.
+                <section className="space-y-5">
+                  <h2 className="h-section">Nothing on your music stand yet</h2>
+                  <p className="text-[18px] text-[var(--ink-2)] max-w-[44ch] leading-relaxed">
+                    Pick a course and your own lesson times. Your timetable appears here as soon as
+                    payment goes through.
                   </p>
-                  <div className="pt-2">
-                    <AppLink to="/academy" className="btn-primary">
-                      Explore Academy Programmes
-                    </AppLink>
-                  </div>
+                  <AppLink to="/academy" className="btn-primary">
+                    See the courses
+                  </AppLink>
                 </section>
               )}
             </div>
 
-            {/* RIGHT SIDEBAR (4 cols): Weekly Schedule, Teacher, Store Orders */}
+            {/* RIGHT SIDEBAR (4 cols): Every week, Teacher, Store Orders */}
             <aside className="lg:col-span-4 space-y-5">
               {activeReg && (
-                <section className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-5 space-y-4">
+                <section className="card p-5 space-y-4">
                   <div className="flex items-baseline justify-between gap-2">
                     <h2 className="font-editorial text-[24px] leading-none text-[var(--ink)]">
-                      Weekly Schedule
+                      Every week
                     </h2>
-                    <span className="font-data text-[12px] text-[var(--ink-muted)]">
-                      {activeReg.allottedMinutes}m / class
+                    <span className="font-data text-[14px] text-[var(--ink-muted)]">
+                      {activeReg.allottedMinutes} minutes each
                     </span>
                   </div>
 
@@ -845,10 +719,10 @@ export function AccountPage() {
                       {recurringSlots.map((slot) => (
                         <div
                           key={slot.dayName}
-                          className="rounded-xl bg-[var(--stage)] text-white px-4 py-2.5 flex items-center justify-between gap-3"
+                          className="rounded-[14px] bg-[var(--sugar)] px-4 py-3 flex flex-wrap items-center justify-between gap-x-3 font-semibold"
                         >
-                          <span className="text-[13.5px] font-medium">{slot.dayName}</span>
-                          <span className="font-data text-[12.5px] text-[var(--champagne)]">
+                          <span>{slot.dayName}</span>
+                          <span className="font-data">
                             {slot.time}
                           </span>
                         </div>
@@ -856,28 +730,22 @@ export function AccountPage() {
                     </div>
                   )}
 
-                  <dl className="divide-y divide-[var(--line)] border-t border-[var(--line)] text-[13px]">
+                  <dl className="divide-y divide-[var(--line)] border-t border-[var(--line)] text-[14.5px]">
                     <div className="py-2.5 flex justify-between gap-3">
-                      <dt className="text-[var(--ink-muted)]">Preferred</dt>
-                      <dd className="font-medium text-right text-[var(--ink)]">
-                        {activeReg.preferredDays} · {activeReg.preferredTime}
-                      </dd>
-                    </div>
-                    <div className="py-2.5 flex justify-between gap-3">
-                      <dt className="text-[var(--ink-muted)]">Attendance synced</dt>
+                      <dt className="text-[var(--ink-muted)]">Attendance checked</dt>
                       <dd className="font-data font-medium text-[var(--ink)]">
                         {verifiedCount} / {sessions.length}
                       </dd>
                     </div>
                     <div className="py-2.5 flex justify-between gap-3">
-                      <dt className="text-[var(--ink-muted)]">Tuition Paid</dt>
+                      <dt className="text-[var(--ink-muted)]">You paid</dt>
                       <dd className="font-data font-medium text-[var(--ink)]">
                         {formatMoney(activeReg.amount, activeReg.currency as Currency)}
                       </dd>
                     </div>
                     <div className="py-2.5 flex justify-between gap-3">
                       <dt className="text-[var(--ink-muted)]">Reference</dt>
-                      <dd className="font-data text-[12px] text-[var(--ink)]">
+                      <dd className="font-data text-[14px] text-[var(--ink)]">
                         {activeReg.reference}
                       </dd>
                     </div>
@@ -886,28 +754,28 @@ export function AccountPage() {
               )}
 
               {activeReg?.assignedTeacher && (
-                <section className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-5 space-y-2">
-                  <div className="text-[12px] font-medium text-[var(--brass)]">Assigned Teacher</div>
+                <section className="card p-5 space-y-2">
+                  <div className="text-[14px] font-medium text-[var(--brass)]">Your teacher</div>
                   <div className="font-editorial text-[24px] leading-tight text-[var(--ink)]">
                     {activeReg.assignedTeacher.fullName}
                   </div>
-                  <p className="text-[13px] text-[var(--ink-2)] leading-relaxed">
+                  <p className="text-[14.5px] text-[var(--ink-2)] leading-relaxed">
                     {activeReg.assignedTeacher.qualifications}
                   </p>
-                  <div className="text-[12px] text-[var(--ink-muted)]">
+                  <div className="text-[14px] text-[var(--ink-muted)]">
                     {activeReg.assignedTeacher.country}
                   </div>
                 </section>
               )}
 
-              <section className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-5 space-y-3.5">
+              <section className="card p-5 space-y-3.5">
                 <div className="flex items-baseline justify-between gap-2">
                   <h2 className="font-editorial text-[24px] leading-none text-[var(--ink)]">
-                    Instrument Orders
+                    Your orders
                   </h2>
                   <AppLink
                     to="/store"
-                    className="inline-flex items-center gap-0.5 text-[12.5px] font-medium text-[var(--accent)] hover:underline"
+                    className="inline-flex items-center gap-0.5 text-[14px] font-medium text-[var(--accent)] hover:underline"
                   >
                     Store
                     <ArrowUpRight className="h-3.5 w-3.5" />
@@ -915,27 +783,24 @@ export function AccountPage() {
                 </div>
 
                 {(data?.orders ?? []).length === 0 ? (
-                  <p className="text-[13.5px] text-[var(--ink-muted)] leading-relaxed">
-                    No instruments ordered yet. Inspected pianos, violins, and accessories ship
-                    across Nigeria and worldwide.
-                  </p>
+                  <p className="text-[16px]">Nothing ordered yet.</p>
                 ) : (
                   <div className="divide-y divide-[var(--line)] border-t border-[var(--line)]">
                     {data?.orders.map((o) => (
-                      <div key={o.id} className="py-3 space-y-1 text-[13px]">
+                      <div key={o.id} className="py-3 space-y-1 text-[14.5px]">
                         <div className="flex justify-between gap-2 font-medium">
-                          <span className="font-data text-[12px] text-[var(--ink)]">
+                          <span className="font-data text-[14px] text-[var(--ink)]">
                             {o.reference}
                           </span>
                           <span className="font-data text-[var(--ink)]">
                             {formatMoney(o.total, o.currency as Currency)}
                           </span>
                         </div>
-                        <div className="text-[12.5px] text-[var(--ink-muted)] line-clamp-1">
+                        <div className="text-[14px] text-[var(--ink-muted)] line-clamp-1">
                           {o.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")}
                         </div>
-                        <div className="text-[12px] font-medium capitalize text-[var(--accent)]">
-                          {o.paymentStatus} · {o.orderStatus.replace(/_/g, " ")}
+                        <div className="text-[14px] font-medium capitalize text-[var(--accent)]">
+                          {o.paymentStatus}, {o.orderStatus.replace(/_/g, " ")}
                         </div>
                       </div>
                     ))}
@@ -949,7 +814,7 @@ export function AccountPage() {
         )}
 
         {/* Quiet Portal Footer */}
-        <footer className="pt-5 pb-2 border-t border-[var(--line)] flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-[var(--ink-muted)]">
+        <footer className="pt-5 pb-2 border-t border-[var(--line)] flex flex-wrap items-center justify-between gap-3 text-[14px] text-[var(--ink-muted)]">
           <span>© {new Date().getFullYear()} Shared Soundz Musical Consult</span>
           <div className="flex items-center gap-4">
             <AppLink to="/" className="hover:text-[var(--ink)] transition-colors">
@@ -966,38 +831,22 @@ export function AccountPage() {
             </AppLink>
           </div>
         </footer>
+        </div>
       </main>
     </div>
   );
 }
 
-function MeetStatusText({ session }: { session: LessonSessionDto }) {
-  const status = session.meetVerificationStatus;
-  if (status === "verified") {
-    return (
-      <span className="font-data text-[12px] font-medium text-[var(--status-ok)]">
-        Verified · {session.meetVerifiedMinutes ?? session.allottedMinutes}/{session.allottedMinutes}m
-      </span>
-    );
+function attendanceNote(session: LessonSessionDto): string | null {
+  const got = session.meetVerifiedMinutes ?? 0;
+  switch (session.meetVerificationStatus) {
+    case "verified":
+      return `Attended for ${got || session.allottedMinutes} of ${session.allottedMinutes} minutes`;
+    case "in_progress":
+      return "In progress";
+    case "short_session":
+      return `Shorter than planned: ${got} of ${session.allottedMinutes} minutes`;
+    default:
+      return null;
   }
-  if (status === "in_progress") {
-    return (
-      <span className="font-data text-[12px] font-medium text-[var(--ink)]">
-        In session
-        {session.meetVerifiedMinutes ? ` · ${session.meetVerifiedMinutes}m` : ""}
-      </span>
-    );
-  }
-  if (status === "short_session") {
-    return (
-      <span className="font-data text-[12px] font-medium text-[var(--status-warn)]">
-        Short session · {session.meetVerifiedMinutes ?? 0}/{session.allottedMinutes}m
-      </span>
-    );
-  }
-  return (
-    <span className="font-data text-[12px] text-[var(--ink-muted)]">
-      {session.allottedMinutes}m allotted
-    </span>
-  );
 }

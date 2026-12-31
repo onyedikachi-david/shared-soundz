@@ -222,7 +222,7 @@ export function ConfirmDeleteButton({
               setConfirming(false);
             }
           }}
-          className="inline-flex items-center gap-1 min-h-9 rounded-lg bg-[var(--status-danger)] px-2.5 py-1.5 text-[12px] font-medium text-white hover:bg-[#8c231a] disabled:opacity-50 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1 min-h-9 rounded-lg bg-[var(--status-danger)] px-2.5 py-1.5 text-[14px] font-medium text-white hover:bg-[#8c231a] disabled:opacity-50 transition-colors cursor-pointer"
         >
           <Check className="h-3.5 w-3.5" strokeWidth={2} />
           {busy ? "Deleting…" : "Confirm"}
@@ -231,7 +231,7 @@ export function ConfirmDeleteButton({
           type="button"
           disabled={busy}
           onClick={() => setConfirming(false)}
-          className="inline-flex items-center min-h-9 rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ink-2)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
+          className="inline-flex items-center min-h-9 rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] px-2.5 py-1.5 text-[14px] font-medium text-[var(--ink-2)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
         >
           Cancel
         </button>
@@ -244,7 +244,7 @@ export function ConfirmDeleteButton({
       type="button"
       aria-label={ariaLabel}
       onClick={() => setConfirming(true)}
-      className="inline-flex items-center gap-1.5 min-h-9 rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)]/70 px-2.5 py-1.5 text-[12px] font-medium text-[var(--status-danger)] hover:bg-[var(--status-danger-soft)] transition-colors cursor-pointer"
+      className="inline-flex items-center gap-1.5 min-h-9 rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger-soft)]/70 px-2.5 py-1.5 text-[14px] font-medium text-[var(--status-danger)] hover:bg-[var(--status-danger-soft)] transition-colors cursor-pointer"
     >
       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.85} />
       <span>{label}</span>
@@ -373,13 +373,13 @@ export function SlideOverSheet({
             <div className="px-6 py-5 border-b border-[var(--line)] flex items-start justify-between gap-4 bg-[var(--surface)]">
               <div className="min-w-0">
                 {eyebrow && (
-                  <div className="text-[12px] font-medium text-[var(--brass)] mb-1">{eyebrow}</div>
+                  <div className="text-[14px] font-medium text-[var(--brass)] mb-1">{eyebrow}</div>
                 )}
                 <h2 className="font-editorial text-[24px] font-normal leading-snug text-[var(--ink)]">
                   {title}
                 </h2>
                 {subtitle && (
-                  <p className="text-[13px] text-[var(--ink-muted)] mt-0.5">{subtitle}</p>
+                  <p className="text-[14.5px] text-[var(--ink-muted)] mt-0.5">{subtitle}</p>
                 )}
               </div>
               <button
@@ -426,14 +426,14 @@ export class ErrorBoundary extends Component<
     if (this.state.hasError) {
       return (
         <div className="min-h-svh bg-[var(--canvas)] text-[var(--ink)] flex items-center justify-center p-6">
-          <div className="max-w-md w-full rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-8 space-y-4">
+          <div className="max-w-md w-full card p-8 space-y-4">
             <div className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--status-danger-soft)] text-[var(--status-danger)]">
               <AlertCircle className="h-5 w-5" />
             </div>
             <h1 className="font-editorial text-[28px] leading-tight">
               Something interrupted this page.
             </h1>
-            <p className="text-[14px] text-[var(--ink-muted)] leading-relaxed">
+            <p className="text-[15.5px] text-[var(--ink-muted)] leading-relaxed">
               {this.state.message}
             </p>
             <div className="flex flex-wrap gap-3 pt-2">

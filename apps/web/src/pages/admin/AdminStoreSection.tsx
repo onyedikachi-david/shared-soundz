@@ -49,7 +49,7 @@ function emptyProductDraft(): ProductDraft {
     imageUrl: "/images/digital-piano.jpg",
     featured: false,
     active: true,
-    specsText: "Condition: Brand New · Technician Inspected",
+    specsText: "Condition: Brand New, Technician Inspected",
   };
 }
 
@@ -299,9 +299,9 @@ export function StoreAdminSection({
             onRetry={onRetry}
             label="store inventory"
           >
-            <div className="overflow-x-auto rounded-2xl bg-[var(--surface)] border border-[var(--line)]">
-              <table className="w-full text-left text-[13.5px]">
-                <thead className="bg-[var(--canvas)] border-b border-[var(--line)] text-[12px] font-medium text-[var(--ink-muted)]">
+            <div className="overflow-x-auto card">
+              <table className="w-full text-left text-[15px]">
+                <thead className="bg-[var(--canvas)] border-b border-[var(--line)] text-[14px] font-medium text-[var(--ink-muted)]">
                   <tr>
                     <th className="py-3.5 px-5">Instrument</th>
                     <th className="py-3.5 px-4 text-right">NGN / USD</th>
@@ -332,11 +332,11 @@ export function StoreAdminSection({
                             </div>
                             <div className="min-w-0">
                               <div className="font-medium text-[var(--ink)]">{p.name}</div>
-                              <div className="text-[12px] text-[var(--ink-muted)]">
+                              <div className="text-[14px] text-[var(--ink-muted)]">
                                 {PRODUCT_CATEGORIES.find((c) => c.slug === p.category)?.label ??
                                   p.category}
-                                {p.featured ? " · Featured" : ""}
-                                {!p.active ? " · Hidden" : ""}
+                                {p.featured ? ", Featured" : ""}
+                                {!p.active ? ", Hidden" : ""}
                               </div>
                             </div>
                           </div>
@@ -345,7 +345,7 @@ export function StoreAdminSection({
                           <div className="font-medium text-[var(--ink)]">
                             {formatMoney(p.priceNgn, "NGN")}
                           </div>
-                          <div className="text-[12px] text-[var(--ink-muted)]">
+                          <div className="text-[14px] text-[var(--ink-muted)]">
                             {formatMoney(p.priceUsd, "USD")}
                           </div>
                         </td>
@@ -381,7 +381,7 @@ export function StoreAdminSection({
                                 setDraft(draftFromProduct(p));
                                 setSheetOpen(true);
                               }}
-                              className="inline-flex items-center gap-1 min-h-9 rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] px-2.5 text-[12px] font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                              className="inline-flex items-center gap-1 min-h-9 rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] px-2.5 text-[14px] font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
                             >
                               <Pencil className="h-3.5 w-3.5" />
                               Edit
@@ -422,9 +422,9 @@ export function StoreAdminSection({
             onRetry={onRetry}
             label="store orders"
           >
-            <div className="overflow-x-auto rounded-2xl bg-[var(--surface)] border border-[var(--line)]">
-              <table className="w-full text-left text-[13px]">
-                <thead className="bg-[var(--canvas)] border-b border-[var(--line)] text-[12px] font-medium text-[var(--ink-muted)]">
+            <div className="overflow-x-auto card">
+              <table className="w-full text-left text-[14.5px]">
+                <thead className="bg-[var(--canvas)] border-b border-[var(--line)] text-[14px] font-medium text-[var(--ink-muted)]">
                   <tr>
                     <th className="py-3.5 px-5">Order</th>
                     <th className="py-3.5 px-4">Items &amp; Destination</th>
@@ -447,8 +447,8 @@ export function StoreAdminSection({
                       <tr key={o.id} className="hover:bg-[var(--canvas)]/60">
                         <td className="py-4 px-5">
                           <div className="font-medium text-[var(--ink)]">{o.customerName}</div>
-                          <div className="text-[12px] text-[var(--ink-muted)]">{o.email}</div>
-                          <div className="font-data text-[11px] text-[var(--ink-muted)] mt-0.5">
+                          <div className="text-[14px] text-[var(--ink-muted)]">{o.email}</div>
+                          <div className="font-data text-[13px] text-[var(--ink-muted)] mt-0.5">
                             {o.reference}
                           </div>
                         </td>
@@ -456,7 +456,7 @@ export function StoreAdminSection({
                           <div className="text-[var(--ink)]">
                             {o.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")}
                           </div>
-                          <div className="text-[12px] text-[var(--ink-muted)]">
+                          <div className="text-[14px] text-[var(--ink-muted)]">
                             {o.city}, {o.country} ({o.shippingZone})
                           </div>
                         </td>
@@ -514,7 +514,7 @@ export function StoreAdminSection({
         }
       >
         <form id="admin-product-form" onSubmit={(e) => void saveProduct(e)} className="space-y-4">
-          <label className="block space-y-1.5 text-[13px] font-medium">
+          <label className="block space-y-1.5 text-[14.5px] font-medium">
             Instrument Name *
             <input
               required
@@ -526,7 +526,7 @@ export function StoreAdminSection({
           </label>
 
           <div className="grid grid-cols-2 gap-3">
-            <label className="block space-y-1.5 text-[13px] font-medium">
+            <label className="block space-y-1.5 text-[14.5px] font-medium">
               Category *
               <Select
                 ariaLabel="Category"
@@ -538,7 +538,7 @@ export function StoreAdminSection({
                 }))}
               />
             </label>
-            <label className="block space-y-1.5 text-[13px] font-medium">
+            <label className="block space-y-1.5 text-[14.5px] font-medium">
               Stock Quantity *
               <input
                 required
@@ -552,7 +552,7 @@ export function StoreAdminSection({
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <label className="block space-y-1.5 text-[13px] font-medium">
+            <label className="block space-y-1.5 text-[14.5px] font-medium">
               Price (NGN) *
               <input
                 required
@@ -563,7 +563,7 @@ export function StoreAdminSection({
                 className="conservatory-input font-data"
               />
             </label>
-            <label className="block space-y-1.5 text-[13px] font-medium">
+            <label className="block space-y-1.5 text-[14.5px] font-medium">
               Price (USD) *
               <input
                 required
@@ -576,7 +576,7 @@ export function StoreAdminSection({
             </label>
           </div>
 
-          <label className="block space-y-1.5 text-[13px] font-medium">
+          <label className="block space-y-1.5 text-[14.5px] font-medium">
             Description *
             <textarea
               required
@@ -587,29 +587,29 @@ export function StoreAdminSection({
             />
           </label>
 
-          <label className="block space-y-1.5 text-[13px] font-medium">
+          <label className="block space-y-1.5 text-[14.5px] font-medium">
             Technical Specifications (Key: Value per line)
             <textarea
               rows={4}
               value={draft.specsText}
               onChange={(e) => setDraft({ ...draft, specsText: e.target.value })}
-              placeholder="Keys: 88 Weighted Hammer Action&#10;Condition: Brand New · Technician Inspected"
-              className="conservatory-input font-data !text-[12.5px]"
+              placeholder="Keys: 88 Weighted Hammer Action&#10;Condition: Brand New, Technician Inspected"
+              className="conservatory-input font-data !text-[14px]"
             />
           </label>
 
           <div className="space-y-2">
-            <label className="block space-y-1.5 text-[13px] font-medium">
+            <label className="block space-y-1.5 text-[14.5px] font-medium">
               Image URL
               <input
                 value={draft.imageUrl}
                 onChange={(e) => setDraft({ ...draft, imageUrl: e.target.value })}
-                className="conservatory-input font-data !text-[12.5px]"
+                className="conservatory-input font-data !text-[14px]"
               />
             </label>
             <label
               htmlFor="admin-product-image-upload"
-              className="inline-flex items-center gap-2 min-h-10 rounded-xl border border-dashed border-[var(--line-strong)] bg-[var(--canvas)] px-3.5 py-2 text-[13px] font-medium text-[var(--ink-2)] hover:border-[var(--accent)] cursor-pointer focus-within:outline-2 focus-within:outline-[var(--accent)] focus-within:outline-offset-2"
+              className="inline-flex items-center gap-2 min-h-10 rounded-xl border border-dashed border-[var(--line-strong)] bg-[var(--canvas)] px-3.5 py-2 text-[14.5px] font-medium text-[var(--ink-2)] hover:border-[var(--accent)] cursor-pointer focus-within:outline-2 focus-within:outline-[var(--accent)] focus-within:outline-offset-2"
             >
               <Upload className="h-4 w-4 text-[var(--accent)]" />
               <span>{uploading ? "Uploading image…" : "Upload product photo (JPG/PNG/WebP)"}</span>
@@ -627,7 +627,7 @@ export function StoreAdminSection({
           </div>
 
           <div className="flex flex-wrap gap-5 pt-1">
-            <label className="inline-flex items-center gap-2 text-[13px] font-medium cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-[14.5px] font-medium cursor-pointer">
               <input
                 type="checkbox"
                 checked={draft.featured}
@@ -636,7 +636,7 @@ export function StoreAdminSection({
               />
               Featured spotlight
             </label>
-            <label className="inline-flex items-center gap-2 text-[13px] font-medium cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-[14.5px] font-medium cursor-pointer">
               <input
                 type="checkbox"
                 checked={draft.active}

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { BRAND } from "@shared-soundz/core";
-import { BrandMark, ConservatoryImage, IconSwap } from "@/components/StudioPrimitives.tsx";
+import { IconSwap } from "@/components/StudioPrimitives.tsx";
 import { apiFetch, type UserDto } from "@/lib/api.ts";
 import { useApp } from "@/lib/context.tsx";
 
@@ -60,58 +60,23 @@ export function LoginPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[920px] px-4 sm:px-6 lg:px-10 py-10 md:py-16">
-      <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] overflow-hidden grid grid-cols-1 lg:grid-cols-12">
-        {/* Left Conservatory Panel (uses <p>, never <h2> before the primary <h1>) */}
-        <div className="hidden lg:flex lg:col-span-5 relative bg-[var(--stage)] text-[var(--ink-on-dark)] flex-col justify-between p-8 min-h-[520px]">
-          <ConservatoryImage
-            src="/images/hero-conservatory.jpg"
-            alt=""
-            aria-hidden="true"
-            loading="eager"
-            className="absolute inset-0 w-full h-full object-cover opacity-55"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-[var(--stage)] via-[var(--stage)]/65 to-[var(--stage)]/35"
-          />
-
-          <div className="relative z-10 flex items-center gap-2.5">
-            <BrandMark inverted size={26} />
-            <span className="text-[12.5px] font-medium text-[var(--champagne)]">
-              Student &amp; Faculty Portal
-            </span>
-          </div>
-
-          <div className="relative z-10 space-y-4">
-            <p className="font-editorial text-[34px] leading-[1.08] text-white">
-              Your studio, wherever you practise.
-            </p>
-            <p className="text-[14px] leading-relaxed text-[var(--ink-on-dark-muted)] max-w-[30ch]">
-              Access your 12-week lesson timetable, private Google Meet rooms, and instrument order
-              status in one place.
-            </p>
-          </div>
+    <div className="tone-pear flex flex-col min-h-[calc(100svh-64px)] bg-[var(--pear)]">
+      <div className="wrap-page flex-1 grid lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)] gap-8 lg:gap-16 items-center py-10 lg:py-14">
+        <div className="space-y-5">
+          <h1 className="h-name max-w-[9ch]">{isRegister ? "Take a seat" : "Welcome back"}</h1>
+          <p className="max-w-[34ch] text-[19px] font-medium leading-snug">
+            {isRegister
+              ? "One account for lessons and orders. Parents can use it for a child."
+              : "Your lessons, your link to join and your orders are where you left them."}
+          </p>
         </div>
 
-        {/* Right Auth Column */}
-        <div className="lg:col-span-7 px-6 py-9 sm:px-10 sm:py-11 flex items-center justify-center">
-          <div className="w-full max-w-[384px] space-y-6">
-            <div className="space-y-1.5">
-              <h1 className="font-editorial text-[34px] leading-[1.1] text-[var(--ink)]">
-                {isRegister ? "Create account" : "Welcome back"}
-              </h1>
-              <p className="text-[14px] text-[var(--ink-muted)]">
-                {isRegister
-                  ? "Set up your student or store account to track lessons and orders."
-                  : "Sign in to access your enrolments, orders, or dashboard."}
-              </p>
-            </div>
-
+        <div className="paper tone-card px-6 py-10 sm:p-12">
+          <div className="w-full max-w-[420px] mx-auto space-y-6">
             <div
               role="tablist"
               aria-label="Authentication mode"
-              className="grid grid-cols-2 rounded-full bg-[var(--surface-subtle)] p-1 border border-[var(--line)]"
+              className="grid grid-cols-2 gap-3"
             >
               <button
                 id="auth-tab-login"
@@ -122,11 +87,7 @@ export function LoginPage() {
                 tabIndex={!isRegister ? 0 : -1}
                 onKeyDown={handleTabKeyDown}
                 onClick={() => switchMode("login")}
-                className={`rounded-full py-2 text-[13px] font-medium transition-colors cursor-pointer ${
-                  !isRegister
-                    ? "bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)]"
-                    : "text-[var(--ink-muted)] hover:text-[var(--ink)] border border-transparent"
-                }`}
+                className="pick !px-3 whitespace-nowrap"
               >
                 Sign in
               </button>
@@ -139,11 +100,7 @@ export function LoginPage() {
                 tabIndex={isRegister ? 0 : -1}
                 onKeyDown={handleTabKeyDown}
                 onClick={() => switchMode("register")}
-                className={`rounded-full py-2 text-[13px] font-medium transition-colors cursor-pointer ${
-                  isRegister
-                    ? "bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)]"
-                    : "text-[var(--ink-muted)] hover:text-[var(--ink)] border border-transparent"
-                }`}
+                className="pick !px-3 whitespace-nowrap"
               >
                 Create account
               </button>
@@ -152,7 +109,7 @@ export function LoginPage() {
             {errorMsg && (
               <div
                 role="alert"
-                className="rounded-xl bg-[var(--status-danger-soft)] border border-[var(--status-danger)]/25 px-3.5 py-2.5 text-[13.5px] text-[var(--status-danger)]"
+                className="rounded-xl bg-[var(--status-danger-soft)] border border-[var(--status-danger)]/25 px-3.5 py-2.5 text-[15px] text-[var(--status-danger)]"
               >
                 {errorMsg}
               </div>
@@ -167,7 +124,7 @@ export function LoginPage() {
             >
               {isRegister && (
                 <label className="block space-y-1.5">
-                  <span className="block text-[13px] font-medium text-[var(--ink)]">Full name</span>
+                  <span className="block text-[14.5px] font-medium text-[var(--ink)]">Full name</span>
                   <input
                     required
                     autoComplete="name"
@@ -180,7 +137,7 @@ export function LoginPage() {
               )}
 
               <label className="block space-y-1.5">
-                <span className="block text-[13px] font-medium text-[var(--ink)]">Email</span>
+                <span className="block text-[14.5px] font-medium text-[var(--ink)]">Email</span>
                 <input
                   required
                   type="email"
@@ -196,7 +153,7 @@ export function LoginPage() {
                 <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor="auth-password"
-                    className="block text-[13px] font-medium text-[var(--ink)]"
+                    className="block text-[14.5px] font-medium text-[var(--ink)]"
                   >
                     Password
                   </label>
@@ -204,7 +161,7 @@ export function LoginPage() {
                     <button
                       type="button"
                       onClick={() => setShowResetHelp((v) => !v)}
-                      className="text-[12.5px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                      className="text-[14px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
                     >
                       Forgot password?
                     </button>
@@ -240,11 +197,10 @@ export function LoginPage() {
               </div>
 
               {showResetHelp && !isRegister && (
-                <div className="rounded-xl border border-[var(--line)] bg-[var(--canvas)] p-3.5 text-[13px] text-[var(--ink-2)] space-y-1.5">
+                <div className="rounded-xl border border-[var(--line)] bg-[var(--canvas)] p-3.5 text-[14.5px] text-[var(--ink-2)] space-y-1.5">
                   <div className="font-medium text-[var(--ink)]">Need to reset your password?</div>
                   <p className="text-[var(--ink-muted)] leading-relaxed">
-                    Email our conservatory office from your registered address and we will issue a
-                    verified reset link.
+                    Email us from the address you signed up with and we will help you back in.
                   </p>
                   <a
                     href={`mailto:${supportEmail}?subject=${encodeURIComponent(
@@ -260,7 +216,7 @@ export function LoginPage() {
               {isRegister && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="block space-y-1.5">
-                    <span className="block text-[13px] font-medium text-[var(--ink)]">
+                    <span className="block text-[14.5px] font-medium text-[var(--ink)]">
                       Phone <span className="text-[var(--ink-muted)] font-normal">(optional)</span>
                     </span>
                     <input
@@ -273,7 +229,7 @@ export function LoginPage() {
                     />
                   </label>
                   <label className="block space-y-1.5">
-                    <span className="block text-[13px] font-medium text-[var(--ink)]">Country</span>
+                    <span className="block text-[14.5px] font-medium text-[var(--ink)]">Country</span>
                     <input
                       autoComplete="country-name"
                       value={country}
@@ -303,6 +259,14 @@ export function LoginPage() {
             </form>
           </div>
         </div>
+      </div>
+      <div className="keystrip" aria-hidden="true">
+        {Array.from({ length: 14 }, (_, i) => (
+          <i
+            key={i}
+            className={`${[2, 6].includes(i % 7) || i === 13 ? "" : "sharp"} ${i === (isRegister ? 4 : 2) ? "hot" : ""}`}
+          />
+        ))}
       </div>
     </div>
   );

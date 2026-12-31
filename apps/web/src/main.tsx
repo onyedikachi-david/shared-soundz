@@ -6,6 +6,8 @@ import "@fontsource-variable/archivo";
 import { App } from "./App.tsx";
 import { AppProvider } from "./lib/context.tsx";
 import "./styles/studio.css";
+import "./styles/torn.css";
+import "./styles/paper.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

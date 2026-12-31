@@ -15,11 +15,11 @@ const summer = new Date("2027-07-06T12:00:00Z");
 
 describe("lesson timetable", () => {
   test("the server books exactly the days and times chosen", () => {
-    for (const days of [[2, 4], [1, 6], [1, 3, 5], [6, 2, 4]]) {
+    for (const days of [[2, 4], [1, 6], [1, 3, 5], [6, 2, 4], [0, 3], [0, 6]]) {
       const read = parsePreferredDays(formatDays(days), days.length);
       expect(read).toEqual([...days].sort());
     }
-    for (const hour of [8, 11, 12, 13, 18, 20]) {
+    for (const hour of [6, 11, 12, 13, 18, 22]) {
       expect(parsePreferredTime(formatStartTime(hour))).toEqual({ hours: hour, minutes: 0 });
     }
   });

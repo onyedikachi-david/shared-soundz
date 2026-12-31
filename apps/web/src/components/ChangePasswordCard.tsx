@@ -28,11 +28,11 @@ export function ChangePasswordCard() {
   };
 
   return (
-    <section className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-5 space-y-3.5">
+    <section className="card p-5 space-y-3.5">
       <h2 className="font-editorial text-[24px] leading-none text-[var(--ink)]">Password</h2>
       <form onSubmit={(e) => void submit(e)} className="space-y-3 max-w-sm">
         <label className="block space-y-1.5">
-          <span className="block text-[13px] font-medium text-[var(--ink)]">Current password</span>
+          <span className="block text-[14.5px] font-medium text-[var(--ink)]">Current password</span>
           <input
             required
             type="password"
@@ -43,7 +43,7 @@ export function ChangePasswordCard() {
           />
         </label>
         <label className="block space-y-1.5">
-          <span className="block text-[13px] font-medium text-[var(--ink)]">
+          <span className="block text-[14.5px] font-medium text-[var(--ink)]">
             New password (at least 12 characters)
           </span>
           <input
@@ -58,7 +58,7 @@ export function ChangePasswordCard() {
           />
         </label>
         {error && (
-          <p role="alert" className="text-[13px] text-[var(--status-danger)]">
+          <p role="alert" className="text-[14.5px] text-[var(--status-danger)]">
             {error}
           </p>
         )}

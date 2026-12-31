@@ -60,7 +60,7 @@ export function VerifyEmailBanner() {
         <MailCheck className="h-5 w-5 shrink-0 mt-0.5 text-[var(--brass)]" />
         <div className="space-y-1">
           <h2 className="text-[15px] font-medium text-[var(--ink)]">Confirm your email address</h2>
-          <p className="text-[13.5px] text-[var(--ink-2)] leading-relaxed" aria-live="polite">
+          <p className="text-[15px] text-[var(--ink-2)] leading-relaxed" aria-live="polite">
             {sent
               ? `We sent a link to ${user.email}. Open it in this browser within 24 hours.`
               : "If you enrolled or ordered before creating this account, confirm your email to see those records here."}
