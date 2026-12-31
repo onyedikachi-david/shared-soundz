@@ -209,7 +209,7 @@ export function CareersPage() {
           <div className="space-y-2">
             <h2 className="h-section">Tell us how you teach</h2>
             <p className="text-[17px] leading-relaxed">
-              Attach your CV as a PDF or Word file, up to 10 MB. A link to a clip of you playing or
+              Attach your CV as a PDF or Word file, up to 4 MB. A link to a clip of you playing or
               teaching helps too.
             </p>
           </div>

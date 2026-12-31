@@ -383,7 +383,7 @@ export async function ensureSessionsForRegistration(
       `Week ${weekNumber} · Practical Coaching & Repertoire`;
 
     rowsToInsert.push({
-      id: `lsn_${crypto.randomUUID().slice(0, 12)}`,
+      id: `lsn_${reg.id.replace(/^reg_/, "")}_${sessionNum}`,
       registrationId: reg.id,
       sessionNumber: sessionNum,
       weekNumber,
@@ -405,16 +405,8 @@ export async function ensureSessionsForRegistration(
   }
 
   if (rowsToInsert.length > 0) {
-    // Synchronous, so two requests arriving together cannot both book the term
-    db.transaction((tx) => {
-      const booked = tx
-        .select({ id: lessonSessions.id })
-        .from(lessonSessions)
-        .where(eq(lessonSessions.registrationId, reg.id))
-        .limit(1)
-        .all();
-      if (booked.length === 0) tx.insert(lessonSessions).values(rowsToInsert).run();
-    });
+    // The ids are the same for every request, so two arriving together cannot both book the term
+    await db.insert(lessonSessions).values(rowsToInsert).onConflictDoNothing();
   }
 
   return db

@@ -1,36 +1,37 @@
-/** Small in-memory limiter. State is per process, which matches the single-instance SQLite deployment. */
-export function createRateLimiter(options: { max: number; windowMs: number }) {
-  const buckets = new Map<string, { count: number; resetAt: number }>();
+import { eq, lte, or, sql } from "drizzle-orm";
+import { rateLimits, type SharedSoundzDb } from "@shared-soundz/db";
 
-  const current = (key: string) => {
-    const bucket = buckets.get(key);
-    if (bucket && bucket.resetAt <= Date.now()) {
-      buckets.delete(key);
-      return undefined;
-    }
-    return bucket;
-  };
+/** Counts attempts in the database, so the limit also holds when several servers share the work. */
+export function createRateLimiter(
+  db: SharedSoundzDb,
+  options: { name: string; max: number; windowMs: number },
+) {
+  const keyOf = (key: string) => `${options.name}|${key}`;
 
   return {
-    /** Seconds until the key may try again, or 0 when it is not blocked. */
-    retryAfter(key: string): number {
-      const bucket = current(key);
-      if (!bucket || bucket.count < options.max) return 0;
-      return Math.max(1, Math.ceil((bucket.resetAt - Date.now()) / 1000));
+    /** Counts one attempt. Returns 0 when allowed, or the seconds until the next one is. */
+    async take(key: string): Promise<number> {
+      const now = Date.now();
+      const expired = sql`${rateLimits.resetAt} <= ${now}`;
+      // A single statement, so attempts made at the same moment are all counted
+      const [row] = await db
+        .insert(rateLimits)
+        .values({ key: keyOf(key), hits: 1, resetAt: now + options.windowMs })
+        .onConflictDoUpdate({
+          target: rateLimits.key,
+          set: {
+            hits: sql`CASE WHEN ${expired} THEN 1 ELSE ${rateLimits.hits} + 1 END`,
+            resetAt: sql`CASE WHEN ${expired} THEN ${now + options.windowMs} ELSE ${rateLimits.resetAt} END`,
+          },
+        })
+        .returning();
+      if (!row || row.hits <= options.max) return 0;
+      return Math.max(1, Math.ceil((row.resetAt - now) / 1000));
     },
-    hit(key: string): void {
-      const bucket = current(key);
-      if (bucket) {
-        bucket.count += 1;
-        return;
-      }
-      if (buckets.size >= 10_000) {
-        for (const k of [...buckets.keys()]) current(k);
-      }
-      buckets.set(key, { count: 1, resetAt: Date.now() + options.windowMs });
-    },
-    reset(key: string): void {
-      buckets.delete(key);
+    async reset(key: string): Promise<void> {
+      await db
+        .delete(rateLimits)
+        .where(or(eq(rateLimits.key, keyOf(key)), lte(rateLimits.resetAt, Date.now())));
     },
   };
 }

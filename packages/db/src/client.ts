@@ -1,14 +1,20 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { createClient, type Client } from "@libsql/client/web";
 import { drizzle } from "drizzle-orm/bun-sqlite";
+import { drizzle as drizzleRemote } from "drizzle-orm/libsql/web";
 import * as schema from "./schema.ts";
 
-export function initSchema(sqlite: Database): void {
-  sqlite.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA foreign_keys = ON;
+type Columns = Array<{ name: string }>;
 
+/**
+ * Every step that brings a database, new or old, up to date. Each yielded string is SQL to run;
+ * a PRAGMA table_info step gets its rows back. Written once so that the local file and the
+ * hosted database cannot drift apart.
+ */
+function* schemaSteps(): Generator<string, void, Columns> {
+  yield `
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -252,54 +258,92 @@ export function initSchema(sqlite: Database): void {
 
     CREATE INDEX IF NOT EXISTS idx_lesson_sessions_reg
       ON lesson_sessions (registration_id, session_number);
-  `);
-
-  // Safe additive migration for existing SQLite databases created before Bachs integration
-  const paymentCols = sqlite
-    .query("PRAGMA table_info(payments)")
-    .all() as Array<{ name: string }>;
-  if (!paymentCols.some((c) => c.name === "provider_checkout_id")) {
-    sqlite.exec(
-      "ALTER TABLE payments ADD COLUMN provider_checkout_id TEXT NOT NULL DEFAULT ''",
+  
+    CREATE TABLE IF NOT EXISTS rate_limits (
+      key TEXT PRIMARY KEY,
+      hits INTEGER NOT NULL,
+      reset_at INTEGER NOT NULL
     );
-  }
-  sqlite.exec(
-    "CREATE INDEX IF NOT EXISTS idx_payments_provider_checkout_id ON payments (provider_checkout_id)",
-  );
 
-  const userCols = sqlite.query("PRAGMA table_info(users)").all() as Array<{ name: string }>;
+    CREATE TABLE IF NOT EXISTS stored_files (
+      path TEXT PRIMARY KEY,
+      content_type TEXT NOT NULL,
+      data BLOB NOT NULL,
+      created_at TEXT NOT NULL
+    );
+  `;
+
+  // Additive changes for databases created by earlier versions
+  const paymentCols = yield "PRAGMA table_info(payments)";
+  if (!paymentCols.some((c) => c.name === "provider_checkout_id")) {
+    yield "ALTER TABLE payments ADD COLUMN provider_checkout_id TEXT NOT NULL DEFAULT ''";
+  }
+  yield "CREATE INDEX IF NOT EXISTS idx_payments_provider_checkout_id ON payments (provider_checkout_id)";
+
+  const userCols = yield "PRAGMA table_info(users)";
   if (!userCols.some((c) => c.name === "email_verified")) {
-    sqlite.exec("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0");
+    yield "ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0";
   }
 
-  const regCols = sqlite.query("PRAGMA table_info(registrations)").all() as Array<{ name: string }>;
+  const regCols = yield "PRAGMA table_info(registrations)";
   if (!regCols.some((c) => c.name === "schedule_status")) {
     // Terms booked before approval existed keep their lessons
-    sqlite.transaction(() => {
-      sqlite.exec(`
-        ALTER TABLE registrations ADD COLUMN schedule_status TEXT NOT NULL DEFAULT 'requested';
-        ALTER TABLE registrations ADD COLUMN proposed_days TEXT NOT NULL DEFAULT '';
-        ALTER TABLE registrations ADD COLUMN proposed_time TEXT NOT NULL DEFAULT '';
-        ALTER TABLE registrations ADD COLUMN schedule_note TEXT NOT NULL DEFAULT '';
-        UPDATE registrations SET schedule_status = 'approved'
-        WHERE id IN (SELECT registration_id FROM lesson_sessions);
-      `);
-    })();
+    yield `
+      BEGIN;
+      ALTER TABLE registrations ADD COLUMN schedule_status TEXT NOT NULL DEFAULT 'requested';
+      ALTER TABLE registrations ADD COLUMN proposed_days TEXT NOT NULL DEFAULT '';
+      ALTER TABLE registrations ADD COLUMN proposed_time TEXT NOT NULL DEFAULT '';
+      ALTER TABLE registrations ADD COLUMN schedule_note TEXT NOT NULL DEFAULT '';
+      UPDATE registrations SET schedule_status = 'approved'
+      WHERE id IN (SELECT registration_id FROM lesson_sessions);
+      COMMIT;
+    `;
   }
 
-  const lessonCols = sqlite.query("PRAGMA table_info(lesson_sessions)").all() as Array<{ name: string }>;
+  const lessonCols = yield "PRAGMA table_info(lesson_sessions)";
   for (const name of ["original_start", "requested_start", "move_note"]) {
     if (!lessonCols.some((c) => c.name === name)) {
-      sqlite.exec(`ALTER TABLE lesson_sessions ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`);
+      yield `ALTER TABLE lesson_sessions ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`;
     }
   }
 
   // Earlier versions stored invented Google Meet codes under this mode; none of them were real rooms.
-  sqlite.exec(`
+  yield `
     UPDATE lesson_sessions
     SET meet_url = '', meet_space_name = '', meet_provider_mode = 'unassigned'
     WHERE meet_provider_mode = 'sandbox'
-  `);
+  `;
+}
+
+const isRead = (sql: string) => sql.startsWith("PRAGMA table_info");
+
+function initSchema(sqlite: Database): void {
+  sqlite.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+  const steps = schemaSteps();
+  let step = steps.next();
+  while (!step.done) {
+    const sql = step.value;
+    if (isRead(sql)) step = steps.next(sqlite.query(sql).all() as Columns);
+    else {
+      sqlite.exec(sql);
+      step = steps.next([]);
+    }
+  }
+}
+
+async function initRemoteSchema(client: Client): Promise<void> {
+  const steps = schemaSteps();
+  let step = steps.next();
+  while (!step.done) {
+    const sql = step.value;
+    if (isRead(sql)) {
+      const { rows } = await client.execute(sql);
+      step = steps.next(rows.map((r) => ({ name: String(r.name) })));
+    } else {
+      await client.executeMultiple(sql);
+      step = steps.next([]);
+    }
+  }
 }
 
 export function createDatabase(dbPath?: string) {
@@ -315,3 +359,48 @@ export function createDatabase(dbPath?: string) {
 }
 
 export type SharedSoundzDb = ReturnType<typeof createDatabase>["db"];
+
+/** Address and token of the hosted Turso database, or null to use a local file. */
+export function remoteDatabaseConfig(
+  env: Record<string, string | undefined> = process.env,
+): { url: string; authToken?: string } | null {
+  const url = env.TURSO_DATABASE_URL?.trim();
+  if (!url) return null;
+  const authToken = env.TURSO_AUTH_TOKEN?.trim();
+  return authToken ? { url, authToken } : { url };
+}
+
+/** Connects to a hosted Turso database over HTTP, for hosts such as Vercel without a lasting disk. */
+export function connectRemoteDatabase(config: { url: string; authToken?: string }) {
+  const client = createClient(config);
+  // Both drivers build the same queries. Only the local one can also run them without awaiting,
+  // which no shared code relies on.
+  const db = drizzleRemote(client, { schema }) as unknown as SharedSoundzDb;
+  return { db, client, migrate: () => initRemoteSchema(client) };
+}
+
+/** Copies a hosted database into a local file, leaving out uploaded files. */
+export async function copyRemoteDatabase(client: Client, target: string): Promise<void> {
+  const sqlite = new Database(target, { create: true });
+  try {
+    const { rows: tables } = await client.execute(
+      `SELECT name, sql FROM sqlite_master WHERE type = 'table'
+       AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name <> 'stored_files'`,
+    );
+    for (const table of tables) sqlite.exec(String(table.sql));
+    // One read transaction, so the copy is of a single moment
+    const results = await client.batch(tables.map((table) => `SELECT * FROM "${table.name}"`), "read");
+    sqlite.transaction(() => {
+      results.forEach((result, i) => {
+        if (result.columns.length === 0) return;
+        const marks = result.columns.map(() => "?").join(", ");
+        const insert = sqlite.prepare(`INSERT INTO "${tables[i]!.name}" VALUES (${marks})`);
+        for (const row of result.rows) {
+          insert.run(...result.columns.map((_, c) => row[c] as string | number | null));
+        }
+      });
+    })();
+  } finally {
+    sqlite.close();
+  }
+}

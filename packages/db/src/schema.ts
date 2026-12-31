@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { blob, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
@@ -250,4 +250,18 @@ export const lessonSessions = sqliteTable("lesson_sessions", {
   meetVerificationStatus: text("meet_verification_status").notNull().default("pending"), // pending | in_progress | verified | short_session | unverified
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
+});
+
+export const rateLimits = sqliteTable("rate_limits", {
+  key: text("key").primaryKey(),
+  hits: integer("hits").notNull(),
+  resetAt: integer("reset_at").notNull(), // milliseconds since 1970
+});
+
+/** Uploads, on hosts without a lasting disk. Elsewhere they are files under UPLOAD_DIR. */
+export const storedFiles = sqliteTable("stored_files", {
+  path: text("path").primaryKey(),
+  contentType: text("content_type").notNull(),
+  data: blob("data", { mode: "buffer" }).notNull(),
+  createdAt: text("created_at").notNull(),
 });

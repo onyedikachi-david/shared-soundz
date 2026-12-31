@@ -8,6 +8,7 @@ import { createApp, type CreateAppOptions } from "./app.ts";
 import { buildLessonStarts } from "./services/meet.ts";
 import { resolveClientIp } from "./services/rate-limit.ts";
 import { checkProductionConfig } from "./services/startup.ts";
+import { createDatabaseStore, saveUploadedFile } from "./services/uploads.ts";
 
 const DEFAULT_ADMIN = { email: "admin@sharedsoundz.com", password: "SoundzAdmin2026!" };
 const PRIVATE_PASSWORD = "a-private-admin-password";
@@ -471,6 +472,24 @@ describe("data safety", () => {
     const backup = new Database(file, { readonly: true });
     expect(backup.query("SELECT payment_status s FROM registrations").all()).toEqual([{ s: "paid" }]);
     backup.close();
+  });
+
+  test("uploads kept in the database come back unchanged", async () => {
+    const { db } = createDatabase(":memory:");
+    const store = createDatabaseStore(db);
+    const bytes = crypto.getRandomValues(new Uint8Array(50_000));
+    const saved = await saveUploadedFile(store, new File([bytes], "My CV.pdf"), "cv");
+    const back = await store.read("cvs", saved.relativeUrl);
+    expect(back?.type).toBe("application/pdf");
+    expect(new Uint8Array(await back!.arrayBuffer())).toEqual(bytes);
+    expect(await store.read("products", saved.relativeUrl)).toBeNull();
+    const huge = new File([new Uint8Array(4 * 1024 * 1024 + 1)], "a.pdf");
+    expect(saveUploadedFile(store, huge, "cv")).rejects.toThrow("4 MB");
+  });
+
+  test("refuses to build for Vercel without a hosted database", () => {
+    expect(checkProductionConfig({ VERCEL: "1" }).errors).toHaveLength(1);
+    expect(checkProductionConfig({ VERCEL: "1", TURSO_DATABASE_URL: "libsql://x" }).errors).toHaveLength(0);
   });
 
   test("refuses to start on Cloud Run unless data loss is accepted", () => {

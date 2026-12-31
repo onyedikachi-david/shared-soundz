@@ -12,6 +12,7 @@
     "start": "bun run --filter @shared-soundz/server start",
     "seed": "bun run --filter @shared-soundz/db seed",
     "test": "bun run --filter '@shared-soundz/{server,web}' test",
+    "vercel-build": "bun run --filter @shared-soundz/web build && bun run apps/server/src/vercel/build.ts",
     "typecheck": "tsc --build --pretty false"
   },
   "workspaces": {
@@ -24,6 +25,7 @@
         "@elysiajs/cors": "1.4.0",
         "@elysiajs/openapi": "1.4.17",
         "@elysiajs/static": "1.4.12",
+        "@libsql/client": "0.18.0",
         "drizzle-orm": "0.45.2",
         "elysia": "1.4.34",
         "nodemailer": "7.0.3",

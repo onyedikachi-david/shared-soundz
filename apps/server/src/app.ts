@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { cors } from "@elysiajs/cors";
 import { openapi } from "@elysiajs/openapi";
 import { and, asc, desc, eq, gt, ne, or } from "drizzle-orm";
@@ -17,6 +17,8 @@ import {
   type PaymentProvider,
 } from "@shared-soundz/core";
 import {
+  connectRemoteDatabase,
+  copyRemoteDatabase,
   createDatabase,
   emailLogs,
   enquiries,
@@ -75,7 +77,7 @@ import {
   type BachsRuntimeConfig,
 } from "./services/payments.ts";
 import { createRateLimiter, resolveClientIp } from "./services/rate-limit.ts";
-import { getUploadRoot, saveUploadedFile } from "./services/uploads.ts";
+import { createDatabaseStore, createDiskStore, saveUploadedFile } from "./services/uploads.ts";
 
 function parseJsonArray(raw: string): string[] {
   try {
@@ -123,6 +125,8 @@ async function getSettingsMap(db: SharedSoundzDb): Promise<Record<string, string
 
 export interface CreateAppOptions {
   dbPath?: string;
+  /** Uses a hosted Turso database for records and uploads. Its schema must be set up already. */
+  remoteDatabase?: { url: string; authToken?: string };
   serveWebDist?: boolean;
   /** Turns off demo accounts and test payments, and marks session cookies Secure. */
   production?: boolean;
@@ -131,16 +135,19 @@ export interface CreateAppOptions {
 
 export async function createApp(options: CreateAppOptions = {}) {
   const production = options.production ?? false;
-  const { db, sqlite, path: dbFilePath } = createDatabase(options.dbPath);
-  await seedDatabase(db, { production, adminPassword: process.env.ADMIN_PASSWORD });
-  const uploadRoot = getUploadRoot();
+  const remote = options.remoteDatabase && connectRemoteDatabase(options.remoteDatabase);
+  const local = remote ? undefined : createDatabase(options.dbPath);
+  const db = remote ? remote.db : local!.db;
+  if (local) await seedDatabase(db, { production, adminPassword: process.env.ADMIN_PASSWORD });
+  const files = remote ? createDatabaseStore(db) : createDiskStore();
   const paymentService = createPaymentService({
     allowSandbox: !production || process.env.ALLOW_SANDBOX_PAYMENTS === "true",
     ...options.bachs,
   });
-  const loginLimiter = createRateLimiter({ max: 8, windowMs: 15 * 60_000 });
-  const verificationEmailLimiter = createRateLimiter({ max: 3, windowMs: 15 * 60_000 });
-  const trustProxy = process.env.TRUST_PROXY === "true" || Boolean(process.env.K_SERVICE);
+  const loginLimiter = createRateLimiter(db, { name: "login", max: 8, windowMs: 15 * 60_000 });
+  const verificationEmailLimiter = createRateLimiter(db, { name: "verify-email", max: 3, windowMs: 15 * 60_000 });
+  const trustProxy = 
+    process.env.TRUST_PROXY === "true" || Boolean(process.env.K_SERVICE || process.env.VERCEL);
   const sessionCookie = (token: string) => ({
     value: token,
     httpOnly: true,
@@ -461,11 +468,12 @@ export async function createApp(options: CreateAppOptions = {}) {
     }))
 
     // Serve uploaded files (product images; CVs are admin-only via dedicated route)
-    .get("/uploads/products/:filename", async ({ params, status }) => {
-      const safe = basename(params.filename);
-      const fullPath = join(uploadRoot, "products", safe);
-      if (!existsSync(fullPath)) return status(404, { error: "File not found" });
-      return Bun.file(fullPath);
+    .get("/uploads/products/:filename", async ({ params, set, status }) => {
+      const file = await files.read("products", params.filename);
+      if (!file) return status(404, { error: "File not found" });
+      // Names are unique to each upload, so a copy never goes stale
+      set.headers["cache-control"] = "public, max-age=31536000, immutable";
+      return file;
     })
 
     // -------------------------------------------------------------------------
@@ -542,15 +550,14 @@ export async function createApp(options: CreateAppOptions = {}) {
           trustProxy,
         );
         const limitKey = `${clientIp}|${email}`;
-        const retryAfter = loginLimiter.retryAfter(limitKey);
+        // Counted before the slow hash check so parallel guesses cannot slip past the limit
+        const retryAfter = await loginLimiter.take(limitKey);
         if (retryAfter > 0) {
           set.headers["retry-after"] = String(retryAfter);
           return status(429, {
             error: `Too many sign-in attempts. Try again in ${Math.ceil(retryAfter / 60)} minute(s).`,
           });
         }
-        // Counted before the slow hash check so parallel guesses cannot slip past the limit
-        loginLimiter.hit(limitKey);
 
         const rows = await db
           .select()
@@ -566,7 +573,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!valid) {
           return status(401, { error: "Invalid email or password." });
         }
-        loginLimiter.reset(limitKey);
+        await loginLimiter.reset(limitKey);
 
         const session = await createSession(db, user.id);
         cookie[SESSION_COOKIE_NAME]?.set(sessionCookie(session.token));
@@ -597,10 +604,9 @@ export async function createApp(options: CreateAppOptions = {}) {
         const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
         if (!user) return status(401, { error: "Please sign in first." });
         const limitKey = `change-password|${user.id}`;
-        if (loginLimiter.retryAfter(limitKey) > 0) {
+        if ((await loginLimiter.take(limitKey)) > 0) {
           return status(429, { error: "Too many attempts. Please try again later." });
         }
-        loginLimiter.hit(limitKey);
 
         const [row] = await db
           .select({ passwordHash: users.passwordHash })
@@ -610,7 +616,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!row || !(await passwordMatches(body.currentPassword, row.passwordHash))) {
           return status(400, { error: "Your current password is incorrect." });
         }
-        loginLimiter.reset(limitKey);
+        await loginLimiter.reset(limitKey);
 
         await db
           .update(users)
@@ -635,10 +641,9 @@ export async function createApp(options: CreateAppOptions = {}) {
       const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
       if (!user) return status(401, { error: "Please sign in first." });
       if (user.emailVerified) return { ok: true };
-      if (verificationEmailLimiter.retryAfter(user.id) > 0) {
+      if ((await verificationEmailLimiter.take(user.id)) > 0) {
         return status(429, { error: "Please wait a few minutes before requesting another email." });
       }
-      verificationEmailLimiter.hit(user.id);
       const sent = await sendVerificationEmail(user);
       if (production && sent.status !== "sent") {
         return status(503, {
@@ -1323,7 +1328,7 @@ export async function createApp(options: CreateAppOptions = {}) {
 
         let uploaded: { relativeUrl: string; filename: string };
         try {
-          uploaded = await saveUploadedFile(body.cv, "cv");
+          uploaded = await saveUploadedFile(files, body.cv, "cv");
         } catch (err) {
           return status(400, {
             error: err instanceof Error ? err.message : "Invalid CV file.",
@@ -2352,7 +2357,7 @@ export async function createApp(options: CreateAppOptions = {}) {
           "/uploads/image",
           async ({ body, status }) => {
             try {
-              const saved = await saveUploadedFile(body.image, "product");
+              const saved = await saveUploadedFile(files, body.image, "product");
               return { url: saved.relativeUrl, filename: saved.filename };
             } catch (err) {
               return status(400, {
@@ -2505,14 +2510,11 @@ export async function createApp(options: CreateAppOptions = {}) {
           const application = rows[0];
           if (!application) return status(404, { error: "Application not found." });
 
-          const safeFile = basename(application.cvUrl);
-          const diskPath = join(uploadRoot, "cvs", safeFile);
-          if (!existsSync(diskPath)) {
-            return status(404, { error: "CV file not found on disk." });
-          }
+          const cv = await files.read("cvs", application.cvUrl);
+          if (!cv) return status(404, { error: "This CV file is no longer stored." });
 
           set.headers["content-disposition"] = `attachment; filename="${application.cvFilename}"`;
-          return Bun.file(diskPath);
+          return cv;
         })
         .patch(
           "/applications/:id",
@@ -2715,8 +2717,8 @@ export async function createApp(options: CreateAppOptions = {}) {
             .limit(100);
           return { emails: rows };
         })
-        .get("/backup", ({ status, set }) => {
-          if (dbFilePath === ":memory:" || !existsSync(dbFilePath)) {
+        .get("/backup", async ({ status, set }) => {
+          if (local && !existsSync(local.path)) {
             return status(404, { error: "Database file backup is unavailable in memory mode." });
           }
           const stamp = new Date().toISOString().slice(0, 10);
@@ -2724,7 +2726,8 @@ export async function createApp(options: CreateAppOptions = {}) {
           // Recent writes live in the -wal file, so copying the .db file alone would miss them
           const snapshot = join(tmpdir(), `shared-soundz-${crypto.randomUUID()}.db`);
           try {
-            sqlite.query("VACUUM INTO ?").run(snapshot);
+            if (remote) await copyRemoteDatabase(remote.client, snapshot);
+            else local!.sqlite.query("VACUUM INTO ?").run(snapshot);
             set.headers["content-type"] = "application/octet-stream";
             return new Response(readFileSync(snapshot));
           } finally {

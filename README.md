@@ -39,7 +39,20 @@ bun run test        # Elysia API integration test suite
 bun run build       # Production React bundle + server TypeScript build
 ```
 
-## Production Deployment (Single Container)
+## Production Deployment on Vercel
+
+Vercel keeps no files between requests, so a local SQLite file would lose bookings. On Vercel the site uses [Turso](https://turso.tech), which is SQLite hosted as a service. Uploaded CVs and product photos are stored there too. Local development still uses a plain file.
+
+1. Import this repository at [vercel.com/new](https://vercel.com/new). `vercel.json` already holds the build settings; leave the root directory as it is. Online shops need Vercel's Pro plan, because the free Hobby plan is for non-commercial use.
+2. Open the project's **Storage** tab, add **Turso** and connect it to the project. This should set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`; if the names differ, add these two by hand under **Settings, Environment Variables**.
+3. Add `APP_URL`, `ADMIN_PASSWORD`, `BACHS_API_KEY`, `BACHS_WEBHOOK_SECRET`, the `SMTP_*` values and `ADMIN_NOTIFICATION_EMAIL`.
+4. Redeploy. Each deployment creates or updates the database tables, and stops with a `[config]` message if the database is missing.
+
+Give preview deployments their own Turso database, or leave Turso connected to Production only. Otherwise a preview changes live data. Uploads are limited to 4 MB because Vercel refuses larger requests.
+
+`bun run vercel-build` runs `apps/server/src/vercel/build.ts`, which writes the site and one bundled Bun function to `.vercel/output`.
+
+## Production Deployment with Docker
 
 ```bash
 docker build -t shared-soundz .

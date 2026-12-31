@@ -14,6 +14,12 @@ export function checkProductionConfig(env: Env): { errors: string[]; warnings: s
         "Deploy to a host with a persistent volume (see README), or set ALLOW_EPHEMERAL_DATA=true for a throwaway demo.",
     );
   }
+  if (env.VERCEL && !env.TURSO_DATABASE_URL?.trim()) {
+    errors.push(
+      "TURSO_DATABASE_URL is not set. Vercel keeps no files between requests, so the site needs a hosted " +
+        "database: add Turso from the Vercel Marketplace and connect it to this project.",
+    );
+  }
   if (!env.BACHS_API_KEY?.trim()) {
     warnings.push(
       isTrue(env.ALLOW_SANDBOX_PAYMENTS)

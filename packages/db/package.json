@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit --pretty false"
   },
   "dependencies": {
+    "@libsql/client": "catalog:runtime",
     "@shared-soundz/core": "workspace:*",
     "drizzle-orm": "catalog:runtime"
   },
