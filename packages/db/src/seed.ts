@@ -1,4 +1,5 @@
 import { count, eq } from "drizzle-orm";
+import { ORIGINAL_SITE_COPY } from "@shared-soundz/core";
 import type { SharedSoundzDb } from "./index.ts";
 import { insertAll } from "./insert-all.ts";
 import { hashPassword, passwordMatches } from "./passwords.ts";
@@ -28,7 +29,13 @@ export interface SeedOptions {
 }
 
 async function productionAdminHash(adminPassword: string | undefined): Promise<string> {
-  const password = adminPassword?.trim() ?? "";
+  const password = adminPassword ?? "";
+  if (password !== password.trim()) {
+    console.warn(
+      `[security] ADMIN_PASSWORD starts or ends with a space or line break, so ${DEFAULT_ADMIN_EMAIL} is locked. Remove it and restart.`,
+    );
+    return LOCKED_PASSWORD_HASH;
+  }
   if (password.length >= 12 && password !== DEFAULT_ADMIN_PASSWORD) return hashPassword(password);
   console.warn(
     `[security] ${DEFAULT_ADMIN_EMAIL} is locked. Set ADMIN_PASSWORD (at least 12 characters, not the documented default) and restart to enable it.`,
@@ -623,11 +630,7 @@ export async function seedDatabase(db: SharedSoundzDb, options: SeedOptions = {}
       tagline: "Enriching lives with soundz",
       heroEyebrow: "Online Music Academy / Instrument House / Educator Guild",
       heroHeadline: "Piano and violin, with someone listening",
-      heroSubheadline:
-        "Live 1-on-1 conservatory-grade online lessons, technician-vetted instruments delivered across Nigeria & the diaspora, and a home for exceptional music educators.",
-      aboutHeading: "Built for musical excellence across Nigeria and the global diaspora.",
-      aboutBody:
-        "Shared Soundz Musical Consult bridges disciplined musical pedagogy with accessible digital delivery. Whether you are taking your first note on a digital keyboard in Lagos, preparing for an ABRSM violin grade in London, equipping your home studio, or joining our faculty of educators, every detail is designed around clarity, artistry, and measurable progress.",
+      ...ORIGINAL_SITE_COPY,
       businessEmail: "hello@sharedsoundz.com",
       whatsappNumber: "+2348012345678",
       phoneDisplay: "+234 801 234 5678",

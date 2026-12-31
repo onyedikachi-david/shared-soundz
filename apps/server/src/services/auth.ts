@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { emailVerifications, sessions, users, type SharedSoundzDb } from "@shared-soundz/db";
 
 export const SESSION_COOKIE_NAME = "ssmc_session";
@@ -16,21 +16,34 @@ export interface SessionUser {
   emailVerified: boolean;
 }
 
+/**
+ * Signs a user in, unless their password is no longer the one that was checked. Checking and
+ * saving in one statement keeps an old password from getting in while it is being changed.
+ */
 export async function createSession(
   db: SharedSoundzDb,
   userId: string,
-): Promise<{ token: string; expiresAt: string }> {
+  checkedPasswordHash: string,
+): Promise<{ token: string; expiresAt: string } | null> {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const token = Buffer.from(bytes).toString("base64url");
   const now = new Date();
   const expires = new Date(now.getTime() + SESSION_TTL_DAYS * 86_400_000);
-  await db.insert(sessions).values({
-    token,
-    userId,
-    expiresAt: expires.toISOString(),
-    createdAt: now.toISOString(),
-  });
-  return { token, expiresAt: expires.toISOString() };
+  const saved = await db
+    .insert(sessions)
+    .select(
+      db
+        .select({
+          token: sql<string>`${token}`.as("token"),
+          userId: users.id,
+          expiresAt: sql<string>`${expires.toISOString()}`.as("expires_at"),
+          createdAt: sql<string>`${now.toISOString()}`.as("created_at"),
+        })
+        .from(users)
+        .where(and(eq(users.id, userId), eq(users.passwordHash, checkedPasswordHash))),
+    )
+    .returning({ token: sessions.token });
+  return saved.length > 0 ? { token, expiresAt: expires.toISOString() } : null;
 }
 
 export async function getSessionUser(
@@ -107,14 +120,15 @@ export async function confirmEmailVerification(
   db: SharedSoundzDb,
   userId: string,
   token: string,
-): Promise<boolean> {
+): Promise<"confirmed" | "invalid" | "other-account"> {
   const [row] = await db
     .select()
     .from(emailVerifications)
     .where(eq(emailVerifications.tokenHash, hashToken(token)))
     .limit(1);
-  if (!row || row.userId !== userId || Date.parse(row.expiresAt) <= Date.now()) return false;
+  if (row && row.userId !== userId) return "other-account";
+  if (!row || Date.parse(row.expiresAt) <= Date.now()) return "invalid";
   await db.update(users).set({ emailVerified: true }).where(eq(users.id, userId));
   await db.delete(emailVerifications).where(eq(emailVerifications.userId, userId));
-  return true;
+  return "confirmed";
 }

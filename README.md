@@ -78,12 +78,14 @@ Give preview deployments their own Turso database, or leave Turso connected to P
 
 ```bash
 docker build -t shared-soundz .
-docker run -p 3001:3001 \
+docker run -p 127.0.0.1:3001:3001 \
   -v shared_soundz_data:/app/data \
   -v shared_soundz_uploads:/app/uploads \
   --env-file .env \
   shared-soundz
 ```
+
+The port is only open to the same machine, so put a reverse proxy with HTTPS (Caddy or Nginx) in front and set `TRUST_PROXY=true`.
 
 Before going live, set `APP_URL`, `ADMIN_PASSWORD`, `BACHS_API_KEY` (an `sk_live_` key), `BACHS_WEBHOOK_SECRET` and the `SMTP_*` values in `.env`. The server prints a `[config]` warning at startup for most of these when they are missing.
 

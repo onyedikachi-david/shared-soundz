@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { parsePreferredDays, parsePreferredTime } from "../../../server/src/services/meet.ts";
+import { buildLessonStarts, parsePreferredDays, parsePreferredTime } from "../../../server/src/services/meet.ts";
 import {
+  courseLabel,
   fitDays,
   formatDays,
   formatStartTime,
   pressSlot,
   registerLink,
+  scheduleOf,
   slotsFromQuery,
   slotsFromText,
   timeInLagos,
@@ -47,6 +49,41 @@ describe("lesson timetable", () => {
     expect(timeInLagos(at(18), "America/New_York", winter)).toBe("12am the next day");
     expect(timeInLagos(at(8), "Australia/Sydney", winter)).toBe("10pm the previous day");
     expect(timeInLagos(at(18), "Asia/Kolkata", winter)).toBe("1:30pm");
+  });
+
+  test("Lagos time counts today until the lesson time has passed", () => {
+    const sunday = { days: [0], hour: 18 };
+    // London clocks go forward on 28 March 2027
+    expect(timeInLagos(sunday, "Europe/London", new Date("2027-03-21T12:00:00Z"))).toBe("7pm");
+    expect(timeInLagos(sunday, "Europe/London", new Date("2027-03-21T19:00:00Z"))).toBeNull();
+  });
+
+  test("a time skipped by a clock change moves later, never to the day before", () => {
+    const expected = "2027-09-05T04:30:00.000Z";
+    expect(wallTimeToInstant("2027-09-05", "00:30", "America/Santiago")).toBe(expected);
+    const [server] = buildLessonStarts({
+      after: new Date("2027-09-04T00:00:00Z"),
+      timeZone: "America/Santiago",
+      weekdays: [0],
+      hours: 0,
+      minutes: 30,
+      count: 1,
+    });
+    expect(server?.toISOString()).toBe(expected);
+  });
+
+  test("lessons per week can be written in the owner's own words", () => {
+    const perWeek = (lessonFrequency: string) =>
+      scheduleOf({ duration: "12 weeks", lessonFrequency }).sessionsPerWeek;
+    expect(perWeek("1 lesson per week (45 mins)")).toBe(1);
+    expect(perWeek("3 classes a week")).toBe(3);
+    expect(perWeek("2 sessions per week (45 mins each)")).toBe(2);
+  });
+
+  test("courses of the same level are told apart by title", () => {
+    const course = { id: "a", instrument: "piano", tier: "beginner", title: "Piano for kids" };
+    expect(courseLabel(course, [course])).toBe("Beginner");
+    expect(courseLabel(course, [course, { ...course, id: "b" }])).toBe("Piano for kids");
   });
 
   test("pressing slots keeps one start time and the right number of days", () => {

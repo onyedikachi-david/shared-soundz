@@ -492,6 +492,8 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           return status(409, { error: "An account with this email already exists." });
         }
 
+        const askedZone = body.timezone?.trim() ?? "";
+        const timezone = isValidTimeZone(askedZone) ? askedZone : "Africa/Lagos";
         const id = `usr_${crypto.randomUUID().slice(0, 12)}`;
         const passwordHash = await hashPassword(body.password);
         const now = new Date().toISOString();
@@ -503,12 +505,12 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           role: "student",
           phone: body.phone?.trim() ?? "",
           country: body.country?.trim() ?? "",
-          timezone: body.timezone?.trim() || "Africa/Lagos",
+          timezone,
           createdAt: now,
         });
 
-        const session = await createSession(db, id);
-        cookie[SESSION_COOKIE_NAME]?.set(sessionCookie(session.token));
+        const session = await createSession(db, id, passwordHash);
+        if (session) cookie[SESSION_COOKIE_NAME]?.set(sessionCookie(session.token));
 
         return {
           user: {
@@ -518,7 +520,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
             role: "student",
             phone: body.phone?.trim() ?? "",
             country: body.country?.trim() ?? "",
-            timezone: body.timezone?.trim() || "Africa/Lagos",
+            timezone,
             emailVerified: false,
           },
         };
@@ -567,9 +569,9 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
         if (!valid) {
           return status(401, { error: "Invalid email or password." });
         }
+        const session = await createSession(db, user.id, user.passwordHash);
+        if (!session) return status(401, { error: "Invalid email or password." });
         await loginLimiter.reset(limitKey);
-
-        const session = await createSession(db, user.id);
         cookie[SESSION_COOKIE_NAME]?.set(sessionCookie(session.token));
 
         return {
@@ -612,16 +614,12 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
         }
         await loginLimiter.reset(limitKey);
 
-        await db
-          .update(users)
-          .set({
-            passwordHash: await hashPassword(body.newPassword),
-          })
-          .where(eq(users.id, user.id));
+        const passwordHash = await hashPassword(body.newPassword);
+        await db.update(users).set({ passwordHash }).where(eq(users.id, user.id));
         // Sign out every other device, then keep this one signed in
         await db.delete(sessions).where(eq(sessions.userId, user.id));
-        const session = await createSession(db, user.id);
-        cookie[SESSION_COOKIE_NAME]?.set(sessionCookie(session.token));
+        const session = await createSession(db, user.id, passwordHash);
+        if (session) cookie[SESSION_COOKIE_NAME]?.set(sessionCookie(session.token));
         return { ok: true };
       },
       {
@@ -651,8 +649,9 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
       async ({ body, cookie, status }) => {
         const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
         if (!user) return status(401, { error: "Sign in first, then open the link again." });
-        if (user.emailVerified) return { ok: true };
-        if (!(await confirmEmailVerification(db, user.id, body.token))) {
+        const result = await confirmEmailVerification(db, user.id, body.token);
+        // Opening your own link a second time is fine; opening someone else's is not
+        if (result === "other-account" || (result === "invalid" && !user.emailVerified)) {
           return status(400, {
             error: "This link has expired or belongs to a different account.",
           });
@@ -2078,10 +2077,15 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
               meetUrl: lessonSessions.meetUrl,
             })
             .from(lessonSessions)
-            .where(ne(lessonSessions.meetUrl, ""))
+            .where(
+              and(
+                ne(lessonSessions.meetUrl, ""),
+                gt(lessonSessions.scheduledEnd, new Date().toISOString()),
+              ),
+            )
             .orderBy(asc(lessonSessions.sessionNumber));
-          // Later sessions win, so this shows the link used for upcoming lessons
           const asked = await openMoveRequests();
+          // Only lessons still to come, the ones that saving a link changes
           const linkByReg = new Map(linked.map((l) => [l.registrationId, l.meetUrl]));
           return {
             registrations: rows.map((r) => ({

@@ -136,7 +136,7 @@ export function slugify(input: string): string {
 /** Reads weeks, lessons per week and lesson length out of a programme's wording. */
 export function parseProgrammeSchedule(duration: string, lessonFrequency: string) {
   const weeksMatch = duration.match(/(\d+)\s*week/i);
-  const perWeekMatch = lessonFrequency.match(/(\d+)\s*session/i);
+  const perWeekMatch = lessonFrequency.match(/(\d+)\s*(?:session|lesson|class)/i);
   const minsMatch = lessonFrequency.match(/(\d+)\s*min/i);
 
   const weeks = weeksMatch ? Math.min(24, Math.max(4, Number(weeksMatch[1]))) : 12;

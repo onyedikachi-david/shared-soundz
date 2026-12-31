@@ -1,14 +1,15 @@
 import { useState, type CSSProperties } from "react";
 import { toast } from "sonner";
-import { CURRENCIES, formatMoney } from "@shared-soundz/core";
+import { CURRENCIES, formatMoney, siteCopy } from "@shared-soundz/core";
 import { LessonWeekPicker } from "@/components/LessonWeekPicker.tsx";
 import { PaperPiano } from "@/components/PaperPiano.tsx";
 import { AppLink, ConservatoryImage } from "@/components/StudioPrimitives.tsx";
-import type { ProductDto } from "@/lib/api.ts";
+import type { ProductDto, ProgrammeDto } from "@/lib/api.ts";
 import { useApp } from "@/lib/context.tsx";
 import {
   DAY_NAMES,
-  detectTimezone,
+  courseLabel,
+  courseName,
   fitDays,
   formatDays,
   formatHour,
@@ -17,6 +18,7 @@ import {
   registerLink,
   scheduleOf,
   timeInLagos,
+  timezoneFor,
   type LessonSlots,
 } from "@/lib/schedule.ts";
 import "@/styles/home.css";
@@ -43,7 +45,6 @@ const TERM: Record<string, Array<[lesson: number, topic: string]>> = {
 
 /** Wording the site first shipped with. Anything else in admin settings is the owner's own. */
 const ORIGINAL_HEADLINE = "Master piano & violin from anywhere in the world.";
-const ORIGINAL_SUBHEADLINE = "Live 1-on-1 conservatory-grade online lessons";
 
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const cityOf = (tz: string) => (tz.split("/").at(-1) ?? tz).replace(/_/g, " ");
@@ -51,28 +52,30 @@ const cityOf = (tz: string) => (tz.split("/").at(-1) ?? tz).replace(/_/g, " ");
 export function HomePage() {
   const { bootstrap, navigate } = useApp();
   const settings = bootstrap?.settings ?? {};
-  const [slots, setSlots] = useState<LessonSlots>({ days: [2, 4], hour: 18 });
-  const [instrument, setInstrument] = useState("piano");
-  const [tier, setTier] = useState("beginner");
+  const [picked, setPicked] = useState<LessonSlots | null>(null);
+  const [programmeId, setProgrammeId] = useState("");
 
   const programmes = bootstrap?.programmes ?? [];
-  const forInstrument = programmes.filter((p) => p.instrument === instrument);
-  const programme = forInstrument.find((p) => p.tier === tier) ?? forInstrument[0] ?? programmes[0];
+  const programme =
+    programmes.find((p) => p.id === programmeId) ??
+    programmes.find((p) => p.instrument === "piano" && p.tier === "beginner") ??
+    programmes[0];
   const schedule = programme ? scheduleOf(programme) : { sessionsPerWeek: 2, allottedMinutes: 45 };
 
-  const choose = (nextInstrument: string, nextTier: string) => {
-    setInstrument(nextInstrument);
-    setTier(nextTier);
-    const options = programmes.filter((p) => p.instrument === nextInstrument);
-    const next = options.find((p) => p.tier === nextTier) ?? options[0];
-    if (next) setSlots((s) => ({ ...s, days: fitDays(s.days, scheduleOf(next).sessionsPerWeek) }));
+  const slots: LessonSlots = picked
+    ? { ...picked, days: picked.days.slice(-schedule.sessionsPerWeek) }
+    : { days: fitDays([2, 4], schedule.sessionsPerWeek), hour: 18 };
+
+  const choose = (next: ProgrammeDto) => {
+    setProgrammeId(next.id);
+    setPicked({ ...slots, days: fitDays(slots.days, scheduleOf(next).sessionsPerWeek) });
   };
 
   const startOn = (day: number) => {
-    setSlots((s) => ({
-      hour: s.hour ?? 18,
-      days: fitDays([...s.days.filter((d) => d !== day), day], schedule.sessionsPerWeek),
-    }));
+    setPicked({
+      hour: slots.hour ?? 18,
+      days: fitDays([...slots.days.filter((d) => d !== day), day], schedule.sessionsPerWeek),
+    });
     navigate("#book");
   };
 
@@ -80,10 +83,11 @@ export function HomePage() {
     settings.heroHeadline && settings.heroHeadline !== ORIGINAL_HEADLINE
       ? settings.heroHeadline
       : "Piano and violin, with someone listening";
-  const lead =
-    settings.heroSubheadline && !settings.heroSubheadline.startsWith(ORIGINAL_SUBHEADLINE)
-      ? settings.heroSubheadline
-      : "Live one-to-one lessons online, from a music school in Lagos.";
+  const lead = siteCopy(
+    settings,
+    "heroSubheadline",
+    "Live one-to-one lessons online, from a music school in Lagos.",
+  );
 
   return (
     <div className="home">
@@ -135,7 +139,7 @@ export function HomePage() {
           <h2>Your week, with music in it</h2>
           <BookingDesk
             slots={slots}
-            onSlots={setSlots}
+            onSlots={setPicked}
             programmeId={programme?.id ?? ""}
             onChoose={choose}
           />
@@ -261,11 +265,11 @@ function BookingDesk({
   slots: LessonSlots;
   onSlots: (s: LessonSlots) => void;
   programmeId: string;
-  onChoose: (instrument: string, tier: string) => void;
+  onChoose: (programme: ProgrammeDto) => void;
 }) {
   const { bootstrap, bootstrapError, refetchBootstrap, currency, setCurrency, user } = useApp();
   const [pickedZone, setPickedZone] = useState<string | null>(null);
-  const zone = pickedZone ?? (user?.timezone || detectTimezone());
+  const zone = pickedZone ?? timezoneFor(user);
   const zones = [...new Set([zone, ...PRIORITY_TIMEZONES])];
 
   const programmes = bootstrap?.programmes ?? [];
@@ -294,7 +298,12 @@ function BookingDesk({
   const missing = sessionsPerWeek - slots.days.length;
   const inLagos = timeInLagos(slots, zone);
   const instruments = [...new Set(programmes.map((p) => p.instrument))];
-  const tiers = programmes.filter((p) => p.instrument === programme.instrument);
+  const courses = programmes.filter((p) => p.instrument === programme.instrument);
+  const chooseInstrument = (instrument: string) => {
+    const options = programmes.filter((p) => p.instrument === instrument);
+    const next = options.find((p) => p.tier === programme.tier) ?? options[0];
+    if (next) onChoose(next);
+  };
 
   return (
     <div className="desk">
@@ -305,14 +314,17 @@ function BookingDesk({
             name="instrument"
             options={instruments.map((i) => ({ value: i, label: capitalise(i) }))}
             value={programme.instrument}
-            onChange={(i) => onChoose(i, programme.tier)}
+            onChange={chooseInstrument}
           />
           <Choices
             legend="Which course?"
             name="tier"
-            options={tiers.map((p) => ({ value: p.tier, label: capitalise(p.tier) }))}
-            value={programme.tier}
-            onChange={(t) => onChoose(programme.instrument, t)}
+            options={courses.map((p) => ({ value: p.id, label: courseLabel(p, programmes) }))}
+            value={programme.id}
+            onChange={(id) => {
+              const next = courses.find((p) => p.id === id);
+              if (next) onChoose(next);
+            }}
           />
         </div>
         <LessonWeekPicker
@@ -337,7 +349,7 @@ function BookingDesk({
 
       <div className="sheet slip">
         <h3 aria-live="polite">
-          {capitalise(programme.tier)} {programme.instrument}
+          {courseName(programme, programmes)}
           {missing > 0
             ? `. Choose ${missing} more ${missing === 1 ? "day" : "days"}.`
             : `, ${formatDays(slots.days, "s")} at ${formatHour(slots.hour ?? 18)}.`}
