@@ -57,7 +57,7 @@ To run it locally in Cloudflare's own engine, use `npx wrangler dev`.
 
 Pushes to any branch except `main` update one test site at `https://staging-shared-soundz.<your subdomain>.workers.dev`. Cloudflare gives it its own database and none of the live settings or keys. It fills itself with sample people, bookings and orders, and shows a "Test site" strip on every page.
 
-1. In the Worker's **Settings, Build**, turn on preview builds and set the preview command to `npx wrangler preview --name staging --var TEST_PASSWORD:<at least 12 letters and digits>`. This repository is public, so keep that password out of it.
+1. In the Worker's **Settings**, under **Builds**, open **Previews Base**. Turn on builds for preview branches and set the preview command to `npx wrangler preview --name staging --var TEST_PASSWORD:<at least 12 letters and digits>`. This repository is public, so keep that password out of it.
 2. If the address differs from `APP_URL` under `previews` in `wrangler.jsonc`, change it there.
 3. Optional: to test real checkout pages and withdrawals with pretend money, add a `sk_sandbox_` key as the preview secret `BACHS_API_KEY`, and `BACHS_WEBHOOK_SECRET` from a sandbox webhook. A live key turns the test site features off.
 
