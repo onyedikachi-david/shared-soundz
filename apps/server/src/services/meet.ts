@@ -139,7 +139,10 @@ function zoneOffsetMs(instantMs: number, timeZone: string): number {
 function wallTimeToInstant(wallMs: number, timeZone: string): number {
   const guess = wallMs - zoneOffsetMs(wallMs, timeZone);
   // The offset at the guess is the right one when a clock change falls in between.
-  return wallMs - zoneOffsetMs(guess, timeZone);
+  const instant = wallMs - zoneOffsetMs(guess, timeZone);
+  // Clocks going forward skip this time. Use the moment just after, never the day before.
+  const exists = instant + zoneOffsetMs(instant, timeZone) === wallMs;
+  return exists ? instant : Math.max(guess, instant);
 }
 
 /** Lesson start times that stay at the student's chosen local time, including across clock changes. */

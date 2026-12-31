@@ -43,11 +43,13 @@ bun run build       # Production React bundle + server TypeScript build
 
 Cloudflare serves the pages, and one Durable Object runs the API with its own built-in SQLite database, so no separate database service is needed. `wrangler.jsonc` holds the settings.
 
-1. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Workers & Pages**, choose **Create**, and import this repository. Keep the project name `shared-soundz`, leave the build command empty, and keep `npx wrangler deploy` as the deploy command.
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Workers & Pages**, choose **Create**, and import this repository. Keep the project name `shared-soundz`, set the build command to `bun run test`, and keep `npx wrangler deploy` as the deploy command.
 2. In the Worker's **Settings, Variables and Secrets**, add these as **Secret**: `APP_URL`, `ADMIN_PASSWORD` (at least 12 characters), `BACHS_API_KEY`, `BACHS_WEBHOOK_SECRET`, `BREVO_API_KEY`, `SMTP_FROM` (a sender confirmed in Brevo) and `ADMIN_NOTIFICATION_EMAIL`. Deploy the change.
 3. In **Settings, Domains & Routes**, add the domain. Set `APP_URL` to it, and register `${APP_URL}/api/payments/webhooks/bachs` with Bachs.
 
 **Never delete the Worker, and never remove the `migrations` entry or the `Site` class: they hold the live database.** Download a backup from the admin dashboard regularly. On Cloudflare it is an `.sql` file, which `sqlite3 restored.db < backup.sql` turns back into a database. Uploaded files are not part of it.
+
+Cloudflare does not let a running server generate code, so `apps/server/src/cloudflare/build.ts` compiles every route first. It stops the deploy if a route cannot be compiled.
 
 To run it locally in Cloudflare's own engine, use `npx wrangler dev`.
 
@@ -78,12 +80,14 @@ Give preview deployments their own Turso database, or leave Turso connected to P
 
 ```bash
 docker build -t shared-soundz .
-docker run -p 3001:3001 \
+docker run -p 127.0.0.1:3001:3001 \
   -v shared_soundz_data:/app/data \
   -v shared_soundz_uploads:/app/uploads \
   --env-file .env \
   shared-soundz
 ```
+
+The port is only open to the same machine, so put a reverse proxy with HTTPS (Caddy or Nginx) in front and set `TRUST_PROXY=true`.
 
 Before going live, set `APP_URL`, `ADMIN_PASSWORD`, `BACHS_API_KEY` (an `sk_live_` key), `BACHS_WEBHOOK_SECRET` and the `SMTP_*` values in `.env`. The server prints a `[config]` warning at startup for most of these when they are missing.
 

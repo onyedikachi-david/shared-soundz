@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "bun:test";
-import { emailLogs } from "@shared-soundz/db";
+import { emailLogs, LOCKED_PASSWORD_HASH, seedDatabase, users } from "@shared-soundz/db";
+import { createEmailVerification, createSession, getSessionUser } from "./services/auth.ts";
 import { createDatabase } from "@shared-soundz/db/client";
 import { createApp, type CreateAppOptions } from "./create-app.ts";
 import { buildLessonStarts } from "./services/meet.ts";
@@ -185,6 +186,46 @@ describe("guest records", () => {
     expect((await overview(other.cookie)).data.registrations).toHaveLength(0);
   });
 
+  test("a confirmed account cannot claim success with someone else's link", async () => {
+    const dbPath = join(dir, "other-link.db");
+    const app = await newApp({ dbPath });
+    const { db, sqlite } = createDatabase(dbPath);
+    const mine = await signUp(app, "mine@example.com");
+    await signUp(app, "theirs@example.com");
+    const idOf = (email: string) =>
+      (sqlite.query("SELECT id FROM users WHERE email = ?").get(email) as { id: string }).id;
+    const myToken = await createEmailVerification(db, idOf("mine@example.com"));
+    const theirToken = await createEmailVerification(db, idOf("theirs@example.com"));
+    const verify = async (token: string) =>
+      (await call(app, "POST", "/api/auth/verify-email", { token }, mine)).status;
+    expect(await verify(myToken)).toBe(200);
+    expect(await verify(myToken)).toBe(200);
+    expect(await verify(theirToken)).toBe(400);
+  });
+
+  test("a sign-in that checked the old password fails once it has changed", async () => {
+    const { db } = createDatabase(":memory:");
+    const user = { id: "u1", name: "Ada", email: "ada@example.com", createdAt: "now" };
+    await db.insert(users).values({ ...user, passwordHash: "new" });
+    expect(await createSession(db, "u1", "old")).toBeNull();
+    const session = await createSession(db, "u1", "new");
+    expect((await getSessionUser(db, session?.token))?.email).toBe("ada@example.com");
+  });
+
+  test("an unknown time zone at sign-up is replaced with Lagos", async () => {
+    const app = await newApp();
+    const account = { name: "Ada", email: "tz@example.com", password: "password123" };
+    const res = await call(app, "POST", "/api/auth/register", { ...account, timezone: "London" });
+    expect(res.data.user.timezone).toBe("Africa/Lagos");
+  });
+
+  test("an admin password with stray spaces is refused, not quietly changed", async () => {
+    const { db } = createDatabase(":memory:");
+    await seedDatabase(db, { production: true, adminPassword: ` ${PRIVATE_PASSWORD}` });
+    const [admin] = await db.select().from(users);
+    expect(admin?.passwordHash).toBe(LOCKED_PASSWORD_HASH);
+  });
+
   test("enrolling while signed in shows up without confirmation", async () => {
     const app = await newApp();
     const me = await call(app, "POST", "/api/auth/register", {
@@ -229,6 +270,22 @@ describe("lessons", () => {
     const list = await call(app, "GET", "/api/admin/registrations", undefined, admin.cookie);
     expect(list.data.registrations[0].lessonLink).toBe(url);
     expect((await call(app, "POST", join, {}, me.cookie)).data.meetUrl).toBe(url);
+  });
+
+  test("clearing the link also clears it in admin once a lesson has ended", async () => {
+    const dbPath = join(dir, "old-link.db");
+    const app = await newApp({ dbPath });
+    const id = await paidEnrolment(app);
+    const admin = await adminLogin(app);
+    await approve(app, admin, id, (await teacherIds(app))[0]!);
+    const path = `/api/admin/registrations/${id}/lesson-link`;
+    await call(app, "PUT", path, { url: "https://meet.google.com/old" }, admin);
+    createDatabase(dbPath).sqlite.exec(
+      "UPDATE lesson_sessions SET scheduled_end = '2020-01-01T00:00:00.000Z' WHERE session_number = 1",
+    );
+    expect((await call(app, "PUT", path, { url: "" }, admin)).status).toBe(200);
+    const list = await call(app, "GET", "/api/admin/registrations", undefined, admin);
+    expect(list.data.registrations[0].lessonLink).toBe("");
   });
 
   test("keep the student's local time across time zones and clock changes", () => {

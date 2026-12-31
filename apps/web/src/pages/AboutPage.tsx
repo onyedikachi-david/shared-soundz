@@ -1,10 +1,7 @@
+import { siteCopy } from "@shared-soundz/core";
 import { Collage, LoadError, PageHero } from "@/components/Paper.tsx";
 import { AppLink } from "@/components/StudioPrimitives.tsx";
 import { useApp } from "@/lib/context.tsx";
-
-/** Wording the site first shipped with. Anything else in admin settings is the owner's own. */
-const ORIGINAL_HEADING = "Built for musical excellence across Nigeria";
-const ORIGINAL_BODY = "Shared Soundz Musical Consult bridges disciplined";
 
 const PROMISES = [
   {
@@ -26,14 +23,12 @@ export function AboutPage() {
   const settings = bootstrap?.settings ?? {};
   const faculty = bootstrap?.faculty ?? [];
 
-  const heading =
-    settings.aboutHeading && !settings.aboutHeading.startsWith(ORIGINAL_HEADING)
-      ? settings.aboutHeading
-      : "A music school that comes to you";
-  const body =
-    settings.aboutBody && !settings.aboutBody.startsWith(ORIGINAL_BODY)
-      ? settings.aboutBody
-      : "Shared Soundz teaches piano and violin online from Lagos, and sells the instruments to play them on.";
+  const heading = siteCopy(settings, "aboutHeading", "A music school that comes to you");
+  const body = siteCopy(
+    settings,
+    "aboutBody",
+    "Shared Soundz teaches piano and violin online from Lagos, and sells the instruments to play them on.",
+  );
 
   return (
     <>

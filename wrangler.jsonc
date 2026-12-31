@@ -1,9 +1,9 @@
 {
   "name": "shared-soundz",
-  "main": "apps/server/src/cloudflare/worker.ts",
+  "main": "apps/server/dist/cloudflare/worker.js",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
-  "build": { "command": "bun run --filter @shared-soundz/web build" },
+  "build": { "command": "bun run cloudflare-build" },
   "assets": {
     "directory": "apps/web/dist",
     "not_found_handling": "single-page-application",

@@ -13,7 +13,8 @@ import { PageHero } from "@/components/Paper.tsx";
 import { LessonWeekPicker } from "@/components/LessonWeekPicker.tsx";
 import { useApp } from "@/lib/context.tsx";
 import {
-  detectTimezone,
+  courseLabel,
+  courseName,
   formatDays,
   formatHour,
   formatStartTime,
@@ -21,6 +22,7 @@ import {
   PRIORITY_TIMEZONES,
   scheduleOf,
   slotsFromQuery,
+  timezoneFor,
   type LessonSlots,
 } from "@/lib/schedule.ts";
 
@@ -81,6 +83,8 @@ export function RegisterPage() {
     const chosen = fromUrl ?? programmes[0]!;
     setSelectedInstrument(chosen.instrument.toLowerCase());
     setProgrammeId(chosen.id);
+    // A link can carry more days than the course has lessons
+    setSlots((s) => ({ ...s, days: s.days.slice(-scheduleOf(chosen).sessionsPerWeek) }));
     initialisedProgRef.current = true;
   }, [programmes, queryProgId]);
 
@@ -89,7 +93,7 @@ export function RegisterPage() {
   const [phone, setPhone] = useState(user?.phone ?? "");
   const [country, setCountry] = useState(user?.country ?? "");
   const [timezone, setTimezone] = useState<string>(
-    () => queryTimezone || user?.timezone || detectTimezone(),
+    () => queryTimezone || timezoneFor(user),
   );
   const timezoneOptions = useMemo(
     () =>
@@ -119,7 +123,7 @@ export function RegisterPage() {
     setEmail((v) => v || user.email || "");
     setPhone((v) => v || user.phone || "");
     setCountry((v) => v || user.country || "");
-    if (user.timezone && !queryTimezone) setTimezone(user.timezone);
+    if (!queryTimezone) setTimezone(timezoneFor(user));
   }, [user, queryTimezone]);
 
   const [submitting, setSubmitting] = useState(false);
@@ -549,12 +553,12 @@ export function RegisterPage() {
                       onClick={() => selectProgramme(p.id)}
                       className="pick pick--tall"
                     >
-                      <span className="capitalize">{p.tier}</span>
+                      <span>{courseLabel(p, programmes)}</span>
                       <span className="text-[1.75rem] font-bold leading-none tracking-tight">
                         {formatMoney(currency === "USD" ? p.feeUsd : p.feeNgn, currency)}
                       </span>
                       <span className="text-[15px] font-medium leading-snug">
-                        {pace.sessionsPerWeek} lessons a week, {pace.allottedMinutes} minutes
+                        {pace.sessionsPerWeek} {pace.sessionsPerWeek === 1 ? "lesson" : "lessons"} a week, {pace.allottedMinutes} minutes
                       </span>
                     </button>
                   );
@@ -697,7 +701,7 @@ export function RegisterPage() {
             {selectedProgramme && (
               <div className="space-y-4" aria-live="polite">
                 <h2 className="text-[22px] font-semibold leading-snug first-letter:uppercase">
-                  {selectedProgramme.tier} {selectedProgramme.instrument}
+                  {courseName(selectedProgramme, programmes)}
                   {slots.hour !== null && slots.days.length === perWeek
                     ? `, ${formatDays(slots.days, "s")} at ${formatHour(slots.hour)}.`
                     : `. Choose ${perWeek - slots.days.length} more ${perWeek - slots.days.length === 1 ? "day" : "days"}.`}

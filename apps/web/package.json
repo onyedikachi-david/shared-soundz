@@ -11,7 +11,6 @@
     "typecheck": "tsc --noEmit --pretty false"
   },
   "dependencies": {
-    "@elysiajs/eden": "catalog:web",
     "@fontsource-variable/archivo": "^6.0.2",
     "@fontsource-variable/gabarito": "^6.0.1",
     "@shared-soundz/core": "workspace:*",

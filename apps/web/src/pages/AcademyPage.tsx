@@ -159,12 +159,12 @@ function CourseSheet({
   const { sessionsPerWeek, allottedMinutes } = scheduleOf(c);
   return (
     <article id={`prog-${c.id}`} className={`paper course ${TONES[index % 3]} scroll-mt-24`}>
-      <h3 className="h-block capitalize">{c.tier}</h3>
+      <h3 className="h-block">{c.title}</h3>
       <p className="price-xl mt-6">
         {formatMoney(currency === "USD" ? c.feeUsd : c.feeNgn, currency)}
       </p>
       <p className="mt-3 text-[17px] font-semibold leading-snug">
-        {sessionsPerWeek} lessons a week, {allottedMinutes} minutes each
+        {sessionsPerWeek} {sessionsPerWeek === 1 ? "lesson" : "lessons"} a week, {allottedMinutes} minutes each
       </p>
       <p className="mt-1 text-[16px]">
         {c.duration}, or{" "}

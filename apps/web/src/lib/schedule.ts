@@ -46,6 +46,10 @@ export function detectTimezone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || SCHOOL_TIMEZONE;
 }
 
+/** The zone saved on an account when it is a real one, otherwise the browser's. */
+export const timezoneFor = (user: { timezone: string } | null | undefined): string =>
+  user && isTimezone(user.timezone) ? user.timezone : detectTimezone();
+
 export function isTimezone(tz: string): boolean {
   try {
     new Intl.DateTimeFormat("en", { timeZone: tz });
@@ -58,6 +62,25 @@ export function isTimezone(tz: string): boolean {
 export function scheduleOf(p: Pick<ProgrammeDto, "duration" | "lessonFrequency">) {
   return parseProgrammeSchedule(p.duration, p.lessonFrequency);
 }
+
+type CourseKey = Pick<ProgrammeDto, "id" | "instrument" | "tier">;
+type NamedCourse = CourseKey & Pick<ProgrammeDto, "title">;
+
+const sharesLevel = (course: CourseKey, all: CourseKey[]) =>
+  all.some(
+    (p) => p.id !== course.id && p.instrument === course.instrument && p.tier === course.tier,
+  );
+
+const levelName = (course: CourseKey) =>
+  course.tier.charAt(0).toUpperCase() + course.tier.slice(1);
+
+/** "Beginner", or the saved title when another course has the same instrument and level. */
+export const courseLabel = (course: NamedCourse, all: CourseKey[]): string =>
+  sharesLevel(course, all) ? course.title : levelName(course);
+
+/** The same with its instrument: "Beginner piano", or the saved title. */
+export const courseName = (course: NamedCourse, all: CourseKey[]): string =>
+  sharesLevel(course, all) ? course.title : `${levelName(course)} ${course.instrument}`;
 
 const joinWords = (words: string[]) =>
   words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
@@ -125,8 +148,13 @@ function wallClock(at: Date, timeZone: string): number {
 function instantOf(wanted: number, timeZone: string): number {
   // Two passes settle the offset on either side of a clock change
   let instant = wanted;
-  for (let i = 0; i < 2; i++) instant += wanted - wallClock(new Date(instant), timeZone);
-  return instant;
+  let guess = wanted;
+  for (let i = 0; i < 2; i++) {
+    guess = instant;
+    instant += wanted - wallClock(new Date(instant), timeZone);
+  }
+  // Clocks going forward skip this time. Use the moment just after, as the server does.
+  return wallClock(new Date(instant), timeZone) === wanted ? instant : Math.max(guess, instant);
 }
 
 /** Turns "2027-01-05" and "18:00" on a clock in the zone into an ISO timestamp. */
@@ -160,15 +188,19 @@ export function timeInLagos(
   const { hour } = slots;
   if (hour === null || slots.days.length === 0) return null;
   const today = new Date(wallClock(now, timeZone));
-  let ahead = 1;
-  while (!slots.days.includes((today.getUTCDay() + ahead) % 7)) ahead++;
-  const wanted = Date.UTC(
-    today.getUTCFullYear(),
-    today.getUTCMonth(),
-    today.getUTCDate() + ahead,
-    hour,
-  );
-  const instant = instantOf(wanted, timeZone);
+  let wanted = 0;
+  let instant = 0;
+  // Today counts too, until its start time has passed
+  for (let ahead = 0; ahead <= 7 && instant <= now.getTime(); ahead++) {
+    if (!slots.days.includes((today.getUTCDay() + ahead) % 7)) continue;
+    wanted = Date.UTC(
+      today.getUTCFullYear(),
+      today.getUTCMonth(),
+      today.getUTCDate() + ahead,
+      hour,
+    );
+    instant = instantOf(wanted, timeZone);
+  }
 
   const lagos = new Date(wallClock(new Date(instant), SCHOOL_TIMEZONE));
   if (lagos.getTime() === wanted) return null;
