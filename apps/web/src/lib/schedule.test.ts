@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { buildLessonStarts, parsePreferredDays, parsePreferredTime } from "../../../server/src/services/meet.ts";
 import {
   courseLabel,
+  courseName,
   fitDays,
   formatDays,
   formatStartTime,
@@ -84,6 +85,8 @@ describe("lesson timetable", () => {
     const course = { id: "a", instrument: "piano", tier: "beginner", title: "Piano for kids" };
     expect(courseLabel(course, [course])).toBe("Beginner");
     expect(courseLabel(course, [course, { ...course, id: "b" }])).toBe("Piano for kids");
+    expect(courseName({ ...course, title: "Beginner" }, [course])).toBe("Beginner piano");
+    expect(courseName(course, [course, { ...course, id: "b" }])).toBe("Piano for kids");
   });
 
   test("pressing slots keeps one start time and the right number of days", () => {

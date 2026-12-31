@@ -63,23 +63,24 @@ export function scheduleOf(p: Pick<ProgrammeDto, "duration" | "lessonFrequency">
   return parseProgrammeSchedule(p.duration, p.lessonFrequency);
 }
 
-/** "beginner", or the saved title when another course has the same instrument and level. */
-export function courseLabel(
-  course: Pick<ProgrammeDto, "id" | "instrument" | "tier" | "title">,
-  all: Array<Pick<ProgrammeDto, "id" | "instrument" | "tier">>,
-): string {
-  const twin = all.some(
+type CourseKey = Pick<ProgrammeDto, "id" | "instrument" | "tier">;
+type NamedCourse = CourseKey & Pick<ProgrammeDto, "title">;
+
+const sharesLevel = (course: CourseKey, all: CourseKey[]) =>
+  all.some(
     (p) => p.id !== course.id && p.instrument === course.instrument && p.tier === course.tier,
   );
-  return twin ? course.title : course.tier.charAt(0).toUpperCase() + course.tier.slice(1);
-}
+
+const levelName = (course: CourseKey) =>
+  course.tier.charAt(0).toUpperCase() + course.tier.slice(1);
+
+/** "Beginner", or the saved title when another course has the same instrument and level. */
+export const courseLabel = (course: NamedCourse, all: CourseKey[]): string =>
+  sharesLevel(course, all) ? course.title : levelName(course);
 
 /** The same with its instrument: "Beginner piano", or the saved title. */
-export function courseName(...args: Parameters<typeof courseLabel>): string {
-  const [course] = args;
-  const label = courseLabel(...args);
-  return label === course.title ? label : `${label} ${course.instrument}`;
-}
+export const courseName = (course: NamedCourse, all: CourseKey[]): string =>
+  sharesLevel(course, all) ? course.title : `${levelName(course)} ${course.instrument}`;
 
 const joinWords = (words: string[]) =>
   words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
