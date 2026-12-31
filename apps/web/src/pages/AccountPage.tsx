@@ -19,10 +19,18 @@ import { formatMoney, type Currency } from "@shared-soundz/core";
 import { AppLink, BrandMark, ConservatoryImage } from "@/components/StudioPrimitives.tsx";
 import { PageHero } from "@/components/Paper.tsx";
 import { ChangePasswordCard } from "@/components/ChangePasswordCard.tsx";
+import { LessonTimesPicker } from "@/components/LessonTimesPicker.tsx";
 import { Select } from "@/components/Select.tsx";
 import { rememberVerificationToken, VerifyEmailBanner } from "@/components/VerifyEmailBanner.tsx";
 import { apiFetch } from "@/lib/api.ts";
 import { useApp } from "@/lib/context.tsx";
+import {
+  formatDays,
+  formatStartTime,
+  scheduleOf,
+  slotsFromText,
+  type LessonSlots,
+} from "@/lib/schedule.ts";
 
 interface LessonSessionDto {
   id: string;
@@ -65,6 +73,10 @@ interface AccountRegistrationDto {
   amount: number;
   paymentStatus: string;
   enrolmentStatus: string;
+  scheduleStatus: "requested" | "proposed" | "approved" | string;
+  proposedDays: string;
+  proposedTime: string;
+  scheduleNote: string;
   createdAt: string;
   termStart: string;
   termEnd: string;
@@ -146,6 +158,8 @@ export function AccountPage() {
   const [showAllWeeks, setShowAllWeeks] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [choosingTimes, setChoosingTimes] = useState(false);
+  const [savingTimes, setSavingTimes] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => rememberVerificationToken(), []);
@@ -163,6 +177,11 @@ export function AccountPage() {
   }, [regs, selectedRegId]);
 
   const sessions = activeReg?.sessions ?? [];
+  const timesOpen =
+    activeReg?.paymentStatus === "paid" &&
+    activeReg.enrolmentStatus !== "cancelled" &&
+    activeReg.scheduleStatus !== "approved";
+  const suggested = timesOpen && activeReg.scheduleStatus === "proposed";
   const lessonZone = safeZone(activeReg?.timezone);
   const completedCount = sessions.filter((s) => s.studentMarkedDone).length;
   const verifiedCount = sessions.filter((s) => s.meetVerificationStatus === "verified").length;
@@ -221,6 +240,38 @@ export function AccountPage() {
     }
     return Array.from(seen.values());
   }, [sessions, lessonZone]);
+
+  useEffect(() => setChoosingTimes(false), [activeReg?.id]);
+
+  const sendLessonTimes = async (action: "accept" | "request", days: string, time: string) => {
+    if (!activeReg) return;
+    setSavingTimes(true);
+    try {
+      await apiFetch(`/api/account/registrations/${activeReg.id}/lesson-times`, {
+        method: "POST",
+        body: JSON.stringify({ action, days, time }),
+      });
+      toast.success(
+        action === "accept"
+          ? "Your lessons are booked."
+          : "Sent. We will email you once a teacher is confirmed.",
+      );
+      setChoosingTimes(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send your lesson times.");
+    } finally {
+      await qc.invalidateQueries({ queryKey: ["account-overview"] });
+      setSavingTimes(false);
+    }
+  };
+
+  const openTimesPicker = () => {
+    setChoosingTimes(true);
+    document.getElementById("your-lessons")?.scrollIntoView({ block: "start" });
+  };
+
+  const requestTimes = (slots: LessonSlots) =>
+    void sendLessonTimes("request", formatDays(slots.days), formatStartTime(slots.hour!));
 
   const handleToggleDone = async (session: LessonSessionDto) => {
     const nextDone = !session.studentMarkedDone;
@@ -422,9 +473,12 @@ export function AccountPage() {
               {activeReg ? (
                 <>
                   <p className="lead !mt-0">
-                    {activeReg.programmeTitle}. {activeReg.preferredDays} at{" "}
-                    {activeReg.preferredTime}, {activeReg.timezone || user.timezone} time.
+                    {activeReg.programmeTitle}
+                    {!timesOpen &&
+                      `. ${activeReg.preferredDays} at ${activeReg.preferredTime}, ${activeReg.timezone || user.timezone} time`}
+                    .
                   </p>
+                  {sessions.length > 0 && (
                   <div className="max-w-md space-y-2.5">
                     <div
                       role="progressbar"
@@ -444,6 +498,7 @@ export function AccountPage() {
                       {fmtCompactDate(activeReg.termEnd, lessonZone)}.
                     </p>
                   </div>
+                  )}
                 </>
               ) : (
                 <p className="lead !mt-0">You have no lessons booked yet.</p>
@@ -469,6 +524,52 @@ export function AccountPage() {
                 </AppLink>
               </div>
             </div>
+
+            {activeReg && timesOpen && (
+              <div className="paper tone-pear px-8 py-12 sm:p-14 space-y-5">
+                <h2 className="text-[20px] font-semibold">
+                  {suggested ? "Can you do these times instead?" : "We are checking your times"}
+                </h2>
+                <p className="text-[clamp(1.625rem,2.6vw,2.375rem)] font-bold leading-[1.05] tracking-tight">
+                  {suggested ? activeReg.proposedDays : activeReg.preferredDays}{" "}
+                  <span className="whitespace-nowrap">
+                    at {suggested ? activeReg.proposedTime : activeReg.preferredTime}
+                  </span>
+                </p>
+                <p className="text-[17px]">
+                  {activeReg.timezone} time
+                  {suggested && activeReg.assignedTeacher
+                    ? `, with ${activeReg.assignedTeacher.fullName}`
+                    : ""}
+                  .
+                </p>
+                {suggested && activeReg.scheduleNote && (
+                  <p className="text-[17px] whitespace-pre-line">“{activeReg.scheduleNote}”</p>
+                )}
+                {!suggested && (
+                  <p className="text-[17px]">
+                    We will email you once a teacher is confirmed, or suggest other times.
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-5">
+                  {suggested && (
+                    <button
+                      type="button"
+                      disabled={savingTimes}
+                      onClick={() =>
+                        void sendLessonTimes("accept", activeReg.proposedDays, activeReg.proposedTime)
+                      }
+                      className="btn-primary"
+                    >
+                      Accept these times
+                    </button>
+                  )}
+                  <button type="button" onClick={openTimesPicker} className="textlink">
+                    Choose other times
+                  </button>
+                </div>
+              </div>
+            )}
 
             {activeReg && nextSession && (
               <div className="paper tone-pear px-8 py-12 sm:p-14 space-y-5">
@@ -540,8 +641,28 @@ export function AccountPage() {
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             {/* LEFT MAIN STAGE (8 cols): Focused Weekly Lesson Timeline */}
-            <div className="lg:col-span-8 space-y-6 min-w-0">
-              {activeReg && sessions.length > 0 ? (
+            <div id="your-lessons" className="lg:col-span-8 space-y-6 min-w-0 scroll-mt-28">
+              {activeReg && timesOpen ? (
+                choosingTimes ? (
+                  <LessonTimesPicker
+                    key={activeReg.id}
+                    initial={slotsFromText(activeReg.preferredDays, activeReg.preferredTime)}
+                    perWeek={scheduleOf({ duration: activeReg.programmeDuration, lessonFrequency: activeReg.lessonFrequency }).sessionsPerWeek}
+                    minutes={activeReg.allottedMinutes}
+                    timeZone={activeReg.timezone}
+                    saving={savingTimes}
+                    onSubmit={requestTimes}
+                    onCancel={() => setChoosingTimes(false)}
+                  />
+                ) : (
+                  <section className="space-y-5">
+                    <h2 className="h-section">Your lessons</h2>
+                    <p className="text-[18px] text-[var(--ink-2)] max-w-[44ch] leading-relaxed">
+                      Your full timetable appears here once your lesson times are confirmed.
+                    </p>
+                  </section>
+                )
+              ) : activeReg && sessions.length > 0 ? (
                 <section className="space-y-6">
                   <div className="flex flex-wrap items-end justify-between gap-4">
                     <div>
@@ -691,8 +812,8 @@ export function AccountPage() {
                 <section className="space-y-5">
                   <h2 className="h-section">Nothing on your music stand yet</h2>
                   <p className="text-[18px] text-[var(--ink-2)] max-w-[44ch] leading-relaxed">
-                    Pick a course and your own lesson times. Your timetable appears here as soon as
-                    payment goes through.
+                    Pick a course and your own lesson times. Your timetable appears here once you have
+                    paid and we have confirmed a teacher.
                   </p>
                   <AppLink to="/academy" className="btn-primary">
                     See the courses
@@ -707,7 +828,7 @@ export function AccountPage() {
                 <section className="card p-5 space-y-4">
                   <div className="flex items-baseline justify-between gap-2">
                     <h2 className="font-editorial text-[24px] leading-none text-[var(--ink)]">
-                      Every week
+                      {sessions.length > 0 ? "Every week" : "Your course"}
                     </h2>
                     <span className="font-data text-[14px] text-[var(--ink-muted)]">
                       {activeReg.allottedMinutes} minutes each
@@ -731,12 +852,14 @@ export function AccountPage() {
                   )}
 
                   <dl className="divide-y divide-[var(--line)] border-t border-[var(--line)] text-[14.5px]">
-                    <div className="py-2.5 flex justify-between gap-3">
-                      <dt className="text-[var(--ink-muted)]">Attendance checked</dt>
-                      <dd className="font-data font-medium text-[var(--ink)]">
-                        {verifiedCount} / {sessions.length}
-                      </dd>
-                    </div>
+                    {sessions.length > 0 && (
+                      <div className="py-2.5 flex justify-between gap-3">
+                        <dt className="text-[var(--ink-muted)]">Attendance checked</dt>
+                        <dd className="font-data font-medium text-[var(--ink)]">
+                          {verifiedCount} / {sessions.length}
+                        </dd>
+                      </div>
+                    )}
                     <div className="py-2.5 flex justify-between gap-3">
                       <dt className="text-[var(--ink-muted)]">You paid</dt>
                       <dd className="font-data font-medium text-[var(--ink)]">
@@ -753,7 +876,7 @@ export function AccountPage() {
                 </section>
               )}
 
-              {activeReg?.assignedTeacher && (
+              {activeReg?.assignedTeacher && !timesOpen && (
                 <section className="card p-5 space-y-2">
                   <div className="text-[14px] font-medium text-[var(--brass)]">Your teacher</div>
                   <div className="font-editorial text-[24px] leading-tight text-[var(--ink)]">

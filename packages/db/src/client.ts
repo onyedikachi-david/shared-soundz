@@ -91,6 +91,10 @@ export function initSchema(sqlite: Database): void {
       enrolment_status TEXT NOT NULL DEFAULT 'awaiting_payment',
       assigned_teacher_id TEXT REFERENCES teachers(id) ON DELETE SET NULL,
       admin_notes TEXT NOT NULL DEFAULT '',
+      schedule_status TEXT NOT NULL DEFAULT 'requested',
+      proposed_days TEXT NOT NULL DEFAULT '',
+      proposed_time TEXT NOT NULL DEFAULT '',
+      schedule_note TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -263,6 +267,21 @@ export function initSchema(sqlite: Database): void {
   const userCols = sqlite.query("PRAGMA table_info(users)").all() as Array<{ name: string }>;
   if (!userCols.some((c) => c.name === "email_verified")) {
     sqlite.exec("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0");
+  }
+
+  const regCols = sqlite.query("PRAGMA table_info(registrations)").all() as Array<{ name: string }>;
+  if (!regCols.some((c) => c.name === "schedule_status")) {
+    // Terms booked before approval existed keep their lessons
+    sqlite.transaction(() => {
+      sqlite.exec(`
+        ALTER TABLE registrations ADD COLUMN schedule_status TEXT NOT NULL DEFAULT 'requested';
+        ALTER TABLE registrations ADD COLUMN proposed_days TEXT NOT NULL DEFAULT '';
+        ALTER TABLE registrations ADD COLUMN proposed_time TEXT NOT NULL DEFAULT '';
+        ALTER TABLE registrations ADD COLUMN schedule_note TEXT NOT NULL DEFAULT '';
+        UPDATE registrations SET schedule_status = 'approved'
+        WHERE id IN (SELECT registration_id FROM lesson_sessions);
+      `);
+    })();
   }
 
   // Earlier versions stored invented Google Meet codes under this mode; none of them were real rooms.

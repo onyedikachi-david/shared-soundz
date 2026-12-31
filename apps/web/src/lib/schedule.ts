@@ -74,6 +74,15 @@ export const formatHour = (hour: number) => `${hour % 12 || 12}${hour < 12 ? "am
 export const formatStartTime = (hour: number) =>
   `${hour % 12 || 12}:00 ${hour < 12 ? "AM" : "PM"}`;
 
+/** Reads stored wording such as "Tuesday and Thursday" and "6:00 PM" back into slots. */
+export function slotsFromText(days: string, time: string): LessonSlots {
+  const m = time.match(/^(\d{1,2})(?::\d{2})?\s*(am|pm)/i);
+  return {
+    days: LESSON_DAYS.filter((d) => days.toLowerCase().includes(DAY_NAMES[d]!.toLowerCase())),
+    hour: m ? (Number(m[1]) % 12) + (m[2]!.toLowerCase() === "pm" ? 12 : 0) : null,
+  };
+}
+
 /**
  * Pressing a free slot moves the shared start time there and adds the day, letting go of the
  * day chosen first once the week is full. Pressing a chosen slot removes it.

@@ -90,6 +90,11 @@ export const registrations = sqliteTable("registrations", {
     onDelete: "set null",
   }),
   adminNotes: text("admin_notes").notNull().default(""),
+  // Lessons are only booked once the times are approved
+  scheduleStatus: text("schedule_status").notNull().default("requested"), // requested | proposed | approved
+  proposedDays: text("proposed_days").notNull().default(""),
+  proposedTime: text("proposed_time").notNull().default(""),
+  scheduleNote: text("schedule_note").notNull().default(""), // shown to the student
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 });

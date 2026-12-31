@@ -184,7 +184,7 @@ export function RegisterPage() {
           preferredTime: data.details?.preferredTime || preferredTime,
           timezone: data.details?.timezone || timezone,
         });
-        toast.success("Payment verified. Your enrolment confirmation email has been sent.");
+        toast.success("Payment received. Your receipt is on its way by email.");
         return;
       }
       if (res.status === 202 || data.status === "pending") {
@@ -311,7 +311,7 @@ export function RegisterPage() {
           preferredTime: res.details?.preferredTime || preferredTime,
           timezone: res.details?.timezone || timezone,
         });
-        toast.success("Payment verified. Your enrolment confirmation email has been sent.");
+        toast.success("Payment received. Your receipt is on its way by email.");
       }
     } catch (err) {
       toast.error(
@@ -330,16 +330,17 @@ export function RegisterPage() {
         <PageHero
           compact
           tone="pear"
-          title="You are in. See you in class."
+          title="Thank you. Now we find your teacher."
           lead="Payment received."
         />
         <div className="wrap-page py-14 md:py-20">
         <div className="card max-w-3xl p-7 md:p-10 space-y-6">
           <p className="text-[15px] text-[var(--ink-muted)] leading-relaxed">
             Your registration for{" "}
-            <strong className="text-[var(--ink)]">{confirmedReceipt.programmeTitle}</strong> is
-            confirmed. An official receipt has been sent to{" "}
-            <strong className="text-[var(--ink)]">{confirmedReceipt.email}</strong>.
+            <strong className="text-[var(--ink)]">{confirmedReceipt.programmeTitle}</strong> is paid.
+            We will email{" "}
+            <strong className="text-[var(--ink)]">{confirmedReceipt.email}</strong> once a teacher is
+            confirmed for your times, or suggest others if nobody is free.
           </p>
           <dl className="divide-y divide-[var(--line)] border-y border-[var(--line)] text-[15.5px]">
             <div className="py-3 flex justify-between gap-4">
@@ -356,7 +357,7 @@ export function RegisterPage() {
             </div>
             {confirmedReceipt.preferredDays && (
               <div className="py-3 flex justify-between gap-4">
-                <dt className="text-[var(--ink-muted)]">Lesson times</dt>
+                <dt className="text-[var(--ink-muted)]">Times you asked for</dt>
                 <dd className="text-right text-[var(--ink)]">
                   {confirmedReceipt.preferredDays} at {confirmedReceipt.preferredTime} (
                   {confirmedReceipt.timezone})
@@ -745,7 +746,9 @@ export function RegisterPage() {
               {submitting ? "Saving Registration…" : "Proceed to Payment"}
             </button>
 
-            <p className="text-[15px]">Your place is confirmed as soon as payment goes through.</p>
+            <p className="text-[15px]">
+              After you pay, we confirm these times with a teacher or suggest others.
+            </p>
           </aside>
         </form>
       )}

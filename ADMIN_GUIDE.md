@@ -24,9 +24,10 @@ Go to **`/login`** (or click **Login / Account** in the top navigation bar):
 1. Open **Admin Dashboard → Academy**.
 2. **View Registered Students:** Inspect every student's instrument, programme tier, country, time zone, preferred days/times, payment status (`paid` vs `pending`/`failed`), and enrolment status.
    - *Safety Rule:* The platform never marks an unpaid registration as a confirmed paid enrolment.
-3. **Assign Teachers & Update Status:** Use the dropdowns beside any student row to update their enrolment status (`confirmed`, `active`, `completed`) or assign an approved faculty teacher.
-4. **Add the Lesson Link:** After payment, create a Google Meet or Zoom room, paste its link in the **Lesson Link** column of the student's row, and click **Save**. It applies to all of that student's upcoming lessons. Until then the student sees "Lesson link coming soon". Students are not emailed when you add it.
-5. **Edit Course Descriptions & Fees (No Coding):** Click **Edit** on any Piano or Violin programme to update the title, course overview, duration, lesson frequency, class format, Naira (`NGN`) fee, or international (`USD`) fee. Changes go live immediately on the Academy page and in the AI Assistant.
+3. **Approve Lesson Times:** A paid student's times stay as a request until you answer them. The number beside **Online Academy** shows how many are waiting. Under **Enrolments**, press **Approve times**, choose a teacher, then either approve what the student asked for or suggest other times. The student is emailed, and can accept your suggestion or pick again from their account. Lessons are only booked once times are agreed, and a teacher cannot be booked for two students at once. Add the lesson link after approving.
+4. **Assign Teachers & Update Status:** Use the dropdowns beside any student row to update their enrolment status (`confirmed`, `active`, `completed`) or assign an approved faculty teacher.
+5. **Add the Lesson Link:** After approving the times, create a Google Meet or Zoom room, paste its link in the **Lesson Link** column of the student's row, and click **Save**. It applies to all of that student's upcoming lessons. Until then the student sees "Lesson link coming soon". Students are not emailed when you add it.
+6. **Edit Course Descriptions & Fees (No Coding):** Click **Edit** on any Piano or Violin programme to update the title, course overview, duration, lesson frequency, class format, Naira (`NGN`) fee, or international (`USD`) fee. Changes go live immediately on the Academy page and in the AI Assistant.
 
 ## 3. Managing the Music Store
 

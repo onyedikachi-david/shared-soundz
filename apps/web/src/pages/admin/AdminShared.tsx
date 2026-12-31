@@ -17,6 +17,10 @@ export interface AdminRegistrationDto {
   timezone: string;
   preferredDays: string;
   preferredTime: string;
+  programmeId: string;
+  scheduleStatus: "requested" | "proposed" | "approved" | string;
+  proposedDays: string;
+  proposedTime: string;
   currency: string;
   amount: number;
   paymentStatus: string;

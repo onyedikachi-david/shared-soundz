@@ -114,6 +114,7 @@ export function AdminDashboardPage() {
           totalRegistrations: number;
           confirmedEnrolments: number;
           unpaidRegistrations: number;
+          lessonTimesToApprove: number;
           totalOrders: number;
           paidOrders: number;
           lowStockProducts: number;
@@ -259,7 +260,7 @@ export function AdminDashboardPage() {
     badge?: number;
   }> = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
-    { id: "academy", label: "Online Academy", icon: GraduationCap, badge: metrics?.unpaidRegistrations },
+    { id: "academy", label: "Online Academy", icon: GraduationCap, badge: metrics?.lessonTimesToApprove },
     { id: "store", label: "Music Store", icon: ShoppingBag, badge: metrics?.lowStockProducts },
     { id: "recruitment", label: "Recruitment", icon: Users, badge: metrics?.pendingApplications },
     { id: "payments", label: "Payments & Emails", icon: CreditCard },
@@ -514,6 +515,7 @@ export function AdminDashboardPage() {
                         {metrics.confirmedEnrolments}
                       </div>
                       <div className="text-[15px]">
+                        {metrics.lessonTimesToApprove} waiting for lesson times,{" "}
                         {metrics.unpaidRegistrations} awaiting payment
                       </div>
                     </div>

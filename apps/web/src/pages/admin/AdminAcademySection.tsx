@@ -5,6 +5,7 @@ import { ENROLMENT_STATUSES, formatMoney, type Currency } from "@shared-soundz/c
 import { ConfirmDeleteButton, SlideOverSheet } from "@/components/StudioPrimitives.tsx";
 import { Select } from "@/components/Select.tsx";
 import { apiFetch } from "@/lib/api.ts";
+import { LessonTimesSheet } from "./LessonTimesSheet.tsx";
 import {
   AdminSearchBar,
   LessonLinkField,
@@ -16,6 +17,10 @@ import {
   type AdminRegistrationDto,
   type AdminTeacherDto,
 } from "./AdminShared.tsx";
+
+const TIMES_TO_APPROVE = "times_to_approve";
+const timesOpen = (r: AdminRegistrationDto) =>
+  r.paymentStatus === "paid" && r.scheduleStatus !== "approved" && r.enrolmentStatus !== "cancelled";
 
 interface CourseDraft {
   id: string | null;
@@ -105,6 +110,8 @@ export function AcademyAdminSection({
   const [regSearch, setRegSearch] = useState("");
   const [regStatusFilter, setRegStatusFilter] = useState("all");
 
+  const [timesRegId, setTimesRegId] = useState<string | null>(null);
+  const timesReg = registrations.find((r) => r.id === timesRegId);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [draft, setDraft] = useState<CourseDraft>(emptyCourseDraft);
   const [saving, setSaving] = useState(false);
@@ -123,7 +130,9 @@ export function AcademyAdminSection({
   const filteredRegs = useMemo(() => {
     const q = regSearch.trim().toLowerCase();
     return registrations.filter((r) => {
-      if (regStatusFilter !== "all" && r.enrolmentStatus !== regStatusFilter) return false;
+      if (regStatusFilter === TIMES_TO_APPROVE) {
+        if (!timesOpen(r) || r.scheduleStatus !== "requested") return false;
+      } else if (regStatusFilter !== "all" && r.enrolmentStatus !== regStatusFilter) return false;
       if (!q) return true;
       return (
         r.fullName.toLowerCase().includes(q) ||
@@ -396,6 +405,7 @@ export function AcademyAdminSection({
             onFilterChange={setRegStatusFilter}
             filterOptions={[
               { value: "all", label: "All statuses" },
+              { value: TIMES_TO_APPROVE, label: "Times to approve" },
               ...ENROLMENT_STATUSES.map((s) => ({ value: s, label: s.replace(/_/g, " ") })),
             ]}
           />
@@ -449,6 +459,23 @@ export function AcademyAdminSection({
                           <div className="text-[14px] text-[var(--ink-muted)]">
                             {r.preferredDays}, {r.preferredTime} ({r.timezone})
                           </div>
+                          {timesOpen(r) && (
+                            <div className="mt-2 space-y-2">
+                              {r.scheduleStatus === "proposed" && (
+                                <p className="text-[14px] text-[var(--ink-2)]">
+                                  Waiting for the student: {r.proposedDays}, {r.proposedTime}
+                                </p>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setTimesRegId(r.id)}
+                                aria-label={`Lesson times for ${r.fullName}`}
+                                className={`${r.scheduleStatus === "proposed" ? "btn-secondary" : "btn-primary"} !min-h-10 !py-1.5 !px-3.5 !text-[14.5px] whitespace-nowrap`}
+                              >
+                                {r.scheduleStatus === "proposed" ? "Change times" : "Approve times"}
+                              </button>
+                            </div>
+                          )}
                         </td>
                         <td className="py-4 px-4 space-y-1">
                           <div className="font-data font-medium text-[var(--ink)]">
@@ -495,6 +522,17 @@ export function AcademyAdminSection({
             </div>
           </QueryStateGuard>
         </div>
+      )}
+
+      {timesReg && (
+        <LessonTimesSheet
+          key={timesReg.id}
+          registration={timesReg}
+          programme={programmes.find((p) => p.id === timesReg.programmeId)}
+          teachers={teachers}
+          onClose={() => setTimesRegId(null)}
+          onChanged={onChanged}
+        />
       )}
 
       {/* Create / Edit Course Sheet (includes Learning Objectives, Benefits & Requirements) */}

@@ -31,7 +31,7 @@ export function LessonWeekPicker({
     <div className="week-picker">
       <div className="week-head">
         <p id={helpId}>
-          Choose {COUNT_WORDS[perWeek] ?? perWeek} {perWeek === 1 ? "day" : "days"} a week. Your
+          Choose {COUNT_WORDS[perWeek] ?? perWeek} {perWeek === 1 ? "day" : "days"} a week. All
           lessons share one start time.
         </p>
         <div className="week-parts" role="group" aria-label="Time of day">

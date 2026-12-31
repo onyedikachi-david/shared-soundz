@@ -57,6 +57,23 @@ async function paidEnrolment(app: App, cookie = "", overrides: Record<string, st
   return reg.data.registrationId as string;
 }
 
+const adminLogin = async (app: App) =>
+  (await call(app, "POST", "/api/auth/login", DEFAULT_ADMIN)).cookie;
+
+const signUp = async (app: App, email: string) =>
+  (await call(app, "POST", "/api/auth/register", { name: "Ada", email, password: "password123" }))
+    .cookie;
+
+const REQUESTED = { days: "Tuesday & Thursday", time: "6:00 PM" };
+const lessonTimes = (app: App, cookie: string, id: string, body: Record<string, string>) =>
+  call(app, "POST", `/api/admin/registrations/${id}/lesson-times`, body, cookie);
+const approve = (app: App, cookie: string, id: string, teacherId: string) =>
+  lessonTimes(app, cookie, id, { action: "approve", teacherId, ...REQUESTED });
+const teacherIds = async (app: App) =>
+  ((await call(app, "GET", "/api/bootstrap")).data.faculty as Array<{ id: string }>).map((x) => x.id);
+const myEnrolment = async (app: App, cookie: string) =>
+  (await call(app, "GET", "/api/account/overview", undefined, cookie)).data.registrations[0];
+
 describe("payments in production", () => {
   test("refuses checkout without a live key, and never confirms an unpaid one", async () => {
     const dbPath = join(dir, "pay.db");
@@ -192,6 +209,8 @@ describe("lessons", () => {
     const lessons = async () =>
       (await call(app, "GET", "/api/account/overview", undefined, me.cookie)).data.registrations[0]
         .sessions as Array<{ id: string; meetUrl: string }>;
+    const admin = await call(app, "POST", "/api/auth/login", DEFAULT_ADMIN);
+    expect((await approve(app, admin.cookie, id, (await teacherIds(app))[0]!)).status).toBe(200);
 
     const before = await lessons();
     expect(before).toHaveLength(24);
@@ -202,7 +221,6 @@ describe("lessons", () => {
     const url = "https://meet.google.com/real-room";
     const path = `/api/admin/registrations/${id}/lesson-link`;
     expect((await call(app, "PUT", path, { url }, me.cookie)).status).toBe(403);
-    const admin = await call(app, "POST", "/api/auth/login", DEFAULT_ADMIN);
     expect((await call(app, "PUT", path, { url: "javascript:alert(1)" }, admin.cookie)).status).toBe(400);
     expect((await call(app, "PUT", path, { url }, admin.cookie)).status).toBe(200);
     expect((await lessons()).every((l) => l.meetUrl === url)).toBe(true);
@@ -236,12 +254,114 @@ describe("lessons", () => {
   test("invented links from earlier versions are removed", async () => {
     const dbPath = join(dir, "links.db");
     const app = await newApp({ dbPath });
-    await paidEnrolment(app);
+    const id = await paidEnrolment(app);
+    await approve(app, await adminLogin(app), id, (await teacherIds(app))[0]!);
     const { sqlite } = createDatabase(dbPath);
     sqlite.exec("UPDATE lesson_sessions SET meet_url='https://meet.google.com/abc', meet_provider_mode='sandbox'");
     sqlite.close();
     const reopened = createDatabase(dbPath).sqlite;
     expect(reopened.query("SELECT DISTINCT meet_url u FROM lesson_sessions").all()).toEqual([{ u: "" }]);
+    reopened.close();
+  });
+});
+
+describe("lesson times", () => {
+  test("no lesson is booked until an admin approves, and only once", async () => {
+    const app = await newApp();
+    const me = await signUp(app, "tunde@example.com");
+    const admin = await adminLogin(app);
+    const [teacher] = await teacherIds(app);
+    const unpaid = (await call(app, "POST", "/api/registrations", enrolment())).data.registrationId;
+    expect((await approve(app, admin, unpaid, teacher!)).status).toBe(409);
+
+    const id = await paidEnrolment(app, me);
+    expect(await myEnrolment(app, me)).toMatchObject({ scheduleStatus: "requested", sessions: [] });
+    expect(await myEnrolment(app, me)).not.toHaveProperty("adminNotes");
+    expect((await call(app, "GET", "/api/admin/overview", undefined, admin)).data.metrics.lessonTimesToApprove).toBe(1);
+    const link = `/api/admin/registrations/${id}/lesson-link`;
+    expect((await call(app, "PUT", link, { url: "https://meet.google.com/x" }, admin)).status).toBe(409);
+
+    expect((await approve(app, me, id, teacher!)).status).toBe(403);
+    expect((await approve(app, admin, id, "nobody")).status).toBe(400);
+    const both = await Promise.all([approve(app, admin, id, teacher!), approve(app, admin, id, teacher!)]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    const mine = await myEnrolment(app, me);
+    expect(mine.scheduleStatus).toBe("approved");
+    expect(mine.sessions).toHaveLength(24);
+    expect(mine.assignedTeacher).toBeTruthy();
+  });
+
+  test("a student can decline a suggestion, then accept the next one", async () => {
+    const app = await newApp();
+    const me = await signUp(app, "tunde@example.com");
+    const other = await signUp(app, "other@example.com");
+    const admin = await adminLogin(app);
+    const teacherId = (await teacherIds(app))[0]!;
+    const id = await paidEnrolment(app, me);
+    const reply = (action: string, days: string, time: string, cookie = me) =>
+      call(app, "POST", `/api/account/registrations/${id}/lesson-times`, { action, days, time }, cookie);
+    const propose = (days: string, time: string) =>
+      lessonTimes(app, admin, id, { action: "propose", teacherId, days, time, note: "Sorry!" });
+
+    expect((await propose("Monday", "9:00 AM")).status).toBe(400);
+    expect((await propose("Monday and Friday", "9:00 AM")).status).toBe(200);
+    expect(await myEnrolment(app, me)).toMatchObject({
+      scheduleStatus: "proposed", proposedDays: "Monday and Friday", scheduleNote: "Sorry!", sessions: [],
+    });
+
+    expect((await reply("accept", "Monday and Friday", "9:00 AM", other)).status).toBe(404);
+    expect((await reply("accept", "Monday and Friday", "10:00 AM")).status).toBe(409);
+    expect((await reply("request", "Monday", "10:00 AM")).status).toBe(400);
+    expect((await reply("request", "Monday and Sunday", "10:00 AM")).status).toBe(200);
+    // The admin's screen still shows the old request
+    expect((await approve(app, admin, id, teacherId)).status).toBe(409);
+
+    await propose("Monday and Sunday", "11:00 AM");
+    expect((await reply("accept", "Monday and Sunday", "11:00 AM")).status).toBe(200);
+    const mine = await myEnrolment(app, me);
+    expect(mine).toMatchObject({ scheduleStatus: "approved", preferredTime: "11:00 AM" });
+    expect(new Set(mine.sessions.map((l: any) => new Date(l.scheduledStart).getUTCDay()))).toEqual(new Set([0, 1]));
+    expect(mine.sessions[0].scheduledStart).toContain("T10:00");
+    expect((await reply("request", "Monday and Friday", "9:00 AM")).status).toBe(409);
+  });
+
+  test("a teacher is never booked for two students at once", async () => {
+    const app = await newApp();
+    const admin = await adminLogin(app);
+    const [first, second] = await teacherIds(app);
+    const a = await paidEnrolment(app);
+    const b = await paidEnrolment(app, "", { email: "b@example.com", fullName: "Bola Ige" });
+    expect((await approve(app, admin, a, first!)).status).toBe(200);
+    const clash = await approve(app, admin, b, first!);
+    expect(clash.status).toBe(409);
+    expect(clash.data.error).toContain("Tunde Bakare");
+    // 6:30 overlaps a 45 minute lesson from 6:00; 6:45 does not
+    const propose = (time: string) =>
+      lessonTimes(app, admin, b, { action: "propose", teacherId: first!, days: "Tuesday and Sunday", time });
+    expect((await propose("6:30 PM")).status).toBe(409);
+    expect((await propose("6:45 PM")).status).toBe(200);
+
+    expect((await approve(app, admin, b, second!)).status).toBe(200);
+    const move = await call(app, "PATCH", `/api/admin/registrations/${b}`, { assignedTeacherId: first }, admin);
+    expect(move.status).toBe(409);
+  });
+
+  test("terms booked before approval existed keep their lessons", async () => {
+    const dbPath = join(dir, "old.db");
+    const app = await newApp({ dbPath });
+    const booked = await paidEnrolment(app);
+    const waiting = await paidEnrolment(app);
+    await approve(app, await adminLogin(app), booked, (await teacherIds(app))[0]!);
+    const { sqlite } = createDatabase(dbPath);
+    for (const c of ["schedule_status", "proposed_days", "proposed_time", "schedule_note"]) {
+      sqlite.exec(`ALTER TABLE registrations DROP COLUMN ${c}`);
+    }
+    sqlite.close();
+    const reopened = createDatabase(dbPath).sqlite;
+    const statusOf = (id: string) =>
+      reopened.query("SELECT schedule_status s FROM registrations WHERE id = ?").get(id);
+    expect(statusOf(booked)).toEqual({ s: "approved" });
+    expect(statusOf(waiting)).toEqual({ s: "requested" });
     reopened.close();
   });
 });

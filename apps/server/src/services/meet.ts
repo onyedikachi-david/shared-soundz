@@ -71,13 +71,11 @@ const VIOLIN_TOPICS = [
   "End-of-Term Virtual Showcase & Certificate Review",
 ];
 
+export const matchWeekdays = (text: string): number[] =>
+  WEEKDAY_MAP.filter((entry) => entry.pattern.test(text)).map((entry) => entry.day);
+
 export function parsePreferredDays(preferredDays: string, targetCount: number): number[] {
-  const found: number[] = [];
-  for (const entry of WEEKDAY_MAP) {
-    if (entry.pattern.test(preferredDays)) {
-      found.push(entry.day);
-    }
-  }
+  const found = matchWeekdays(preferredDays);
   const defaults = targetCount >= 3 ? [1, 3, 5] : targetCount === 1 ? [6] : [2, 4];
   const merged = Array.from(new Set(found.length > 0 ? found : defaults));
   while (merged.length < targetCount) {
@@ -323,9 +321,33 @@ export async function syncGoogleMeetSessionDuration(
   };
 }
 
+export const programmeSchedule = (prog: typeof programmes.$inferSelect | undefined) =>
+  parseProgrammeSchedule(
+    prog?.duration ?? "12 Weeks (1 Term)",
+    prog?.lessonFrequency ?? "2 sessions per week (45 mins each)",
+  );
+
+/** Every lesson of the term, from the first matching weekday after now, so none is in the past. */
+export function planLessons(
+  reg: typeof registrations.$inferSelect,
+  prog: typeof programmes.$inferSelect | undefined,
+): Array<{ start: string; end: string }> {
+  const schedule = programmeSchedule(prog);
+  return buildLessonStarts({
+    after: new Date(),
+    timeZone: reg.timezone,
+    weekdays: parsePreferredDays(reg.preferredDays, schedule.sessionsPerWeek),
+    ...parsePreferredTime(reg.preferredTime),
+    count: schedule.totalSessions,
+  }).map((at) => ({
+    start: at.toISOString(),
+    end: new Date(at.getTime() + schedule.allottedMinutes * 60_000).toISOString(),
+  }));
+}
+
 /**
- * Ensures a paid/confirmed/active registration has its full term timetable
- * and per-class Google Meet links generated in `lesson_sessions`.
+ * Ensures a paid/confirmed/active registration whose lesson times are approved has its full
+ * term timetable and per-class Google Meet links generated in `lesson_sessions`.
  */
 export async function ensureSessionsForRegistration(
   db: SharedSoundzDb,
@@ -345,35 +367,16 @@ export async function ensureSessionsForRegistration(
     reg.enrolmentStatus === "confirmed" ||
     reg.enrolmentStatus === "active" ||
     reg.enrolmentStatus === "completed";
-  if (!isEligible) return [];
+  if (!isEligible || reg.scheduleStatus !== "approved") return [];
 
-  const schedule = parseProgrammeSchedule(
-    prog?.duration ?? "12 Weeks (1 Term)",
-    prog?.lessonFrequency ?? "2 sessions per week (45 mins each)",
-  );
-  const preferredWeekdays = parsePreferredDays(reg.preferredDays, schedule.sessionsPerWeek);
-  const { hours, minutes } = parsePreferredTime(reg.preferredTime);
+  const schedule = programmeSchedule(prog);
   const topicPool = reg.instrument === "violin" ? VIOLIN_TOPICS : PIANO_TOPICS;
-
-  // First matching weekday from now, so a late payment never books lessons in the past
-  const now = new Date();
-  const starts = buildLessonStarts({
-    after: now,
-    timeZone: reg.timezone,
-    weekdays: preferredWeekdays,
-    hours,
-    minutes,
-    count: schedule.totalSessions,
-  });
-
-  const createdNow = now.toISOString();
+  const createdNow = new Date().toISOString();
   const rowsToInsert: Array<typeof lessonSessions.$inferInsert> = [];
 
-  for (const [index, candidate] of starts.entries()) {
+  for (const [index, candidate] of planLessons(reg, prog).entries()) {
     const sessionNum = index + 1;
     const weekNumber = Math.ceil(sessionNum / schedule.sessionsPerWeek);
-    const startIso = candidate.toISOString();
-    const endIso = new Date(candidate.getTime() + schedule.allottedMinutes * 60_000).toISOString();
     const meet = await createGoogleMeetSpace();
     const topic =
       topicPool[(sessionNum - 1) % topicPool.length] ??
@@ -385,8 +388,8 @@ export async function ensureSessionsForRegistration(
       sessionNumber: sessionNum,
       weekNumber,
       topic,
-      scheduledStart: startIso,
-      scheduledEnd: endIso,
+      scheduledStart: candidate.start,
+      scheduledEnd: candidate.end,
       allottedMinutes: schedule.allottedMinutes,
       meetUrl: meet.meetUrl,
       meetSpaceName: meet.meetSpaceName,
@@ -402,7 +405,16 @@ export async function ensureSessionsForRegistration(
   }
 
   if (rowsToInsert.length > 0) {
-    await db.insert(lessonSessions).values(rowsToInsert);
+    // Synchronous, so two requests arriving together cannot both book the term
+    db.transaction((tx) => {
+      const booked = tx
+        .select({ id: lessonSessions.id })
+        .from(lessonSessions)
+        .where(eq(lessonSessions.registrationId, reg.id))
+        .limit(1)
+        .all();
+      if (booked.length === 0) tx.insert(lessonSessions).values(rowsToInsert).run();
+    });
   }
 
   return db

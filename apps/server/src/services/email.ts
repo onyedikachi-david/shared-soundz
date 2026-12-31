@@ -13,7 +13,10 @@ export interface SendEmailInput {
     | "teacher_application_ack"
     | "admin_new_application"
     | "admin_new_enquiry"
-    | "email_verification";
+    | "email_verification"
+    | "lesson_times_approved"
+    | "lesson_times_proposed"
+    | "admin_lesson_times_reply";
 }
 
 export async function sendAndLogEmail(
