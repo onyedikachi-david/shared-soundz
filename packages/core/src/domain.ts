@@ -163,3 +163,11 @@ export function platformPercentFrom(raw: string | undefined): number {
   const n = Number(raw);
   return raw?.trim() && Number.isInteger(n) && n >= 0 && n <= 90 ? n : DEFAULT_PLATFORM_PERCENT;
 }
+
+/** "2026-11" as "November 2026". */
+export const monthName = (month: string) =>
+  new Date(`${month}-15T12:00:00Z`).toLocaleDateString("en-GB", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
