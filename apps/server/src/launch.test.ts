@@ -1,0 +1,270 @@
+import { Database } from "bun:sqlite";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, test } from "bun:test";
+import { createDatabase, emailLogs } from "@shared-soundz/db";
+import { createApp, type CreateAppOptions } from "./app.ts";
+import { buildLessonStarts } from "./services/meet.ts";
+import { resolveClientIp } from "./services/rate-limit.ts";
+import { checkProductionConfig } from "./services/startup.ts";
+
+const DEFAULT_ADMIN = { email: "admin@sharedsoundz.com", password: "SoundzAdmin2026!" };
+const PRIVATE_PASSWORD = "a-private-admin-password";
+const dir = mkdtempSync(join(tmpdir(), "ssmc-test-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+type App = Awaited<ReturnType<typeof createApp>>;
+
+const newApp = (options: CreateAppOptions = {}) =>
+  createApp({ dbPath: ":memory:", bachs: { apiKey: "", webhookSecret: "" }, ...options });
+
+async function call(app: App, method: string, path: string, body?: unknown, cookie = "") {
+  const res = await app.handle(
+    new Request(`http://localhost${path}`, {
+      method,
+      headers: { "content-type": "application/json", cookie },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }),
+  );
+  const setCookie = res.headers.get("set-cookie") ?? "";
+  return {
+    status: res.status,
+    data: (await res.json().catch(() => ({}))) as any,
+    setCookie,
+    cookie: setCookie.split(";")[0] ?? "",
+  };
+}
+
+const enrolment = (overrides: Record<string, string> = {}) => ({
+  programmeId: "prog_piano_beginner",
+  fullName: "Tunde Bakare",
+  email: "tunde@example.com",
+  phone: "+2348091234567",
+  country: "Nigeria",
+  timezone: "Africa/Lagos",
+  previousExperience: "Complete beginner",
+  preferredDays: "Tuesday & Thursday",
+  preferredTime: "6:00 PM",
+  currency: "NGN",
+  ...overrides,
+});
+
+async function paidEnrolment(app: App, cookie = "", overrides: Record<string, string> = {}) {
+  const reg = await call(app, "POST", "/api/registrations", enrolment(overrides), cookie);
+  const paid = await call(app, "POST", "/api/payments/verify", { reference: reg.data.reference });
+  expect(paid.status).toBe(200);
+  return reg.data.registrationId as string;
+}
+
+describe("payments in production", () => {
+  test("refuses checkout without a live key, and never confirms an unpaid one", async () => {
+    const dbPath = join(dir, "pay.db");
+    const reference = (
+      await call(await newApp({ dbPath }), "POST", "/api/registrations", enrolment())
+    ).data.reference;
+
+    for (const apiKey of ["", "sk_sandbox_x"]) {
+      const app = await newApp({ dbPath, production: true, bachs: { apiKey } });
+      expect((await call(app, "POST", "/api/registrations", enrolment())).status).toBe(503);
+      const verify = await call(app, "POST", "/api/payments/verify", {
+        reference,
+        sandboxOutcome: "paid",
+      });
+      expect(verify.status).toBe(503);
+    }
+  });
+});
+
+describe("accounts in production", () => {
+  test("published default passwords never work, on new or existing databases", async () => {
+    const dbPath = join(dir, "admin.db");
+    const dev = await newApp({ dbPath });
+    const oldSession = await call(dev, "POST", "/api/auth/login", DEFAULT_ADMIN);
+    expect(oldSession.status).toBe(200);
+
+    for (const path of [dbPath, ":memory:"]) {
+      const app = await newApp({ dbPath: path, production: true });
+      expect((await call(app, "POST", "/api/auth/login", DEFAULT_ADMIN)).status).toBe(401);
+      const student = { email: "student@sharedsoundz.com", password: "Student2026!" };
+      expect((await call(app, "POST", "/api/auth/login", student)).status).toBe(401);
+      const stale = await call(app, "GET", "/api/admin/overview", undefined, oldSession.cookie);
+      expect(stale.status).toBe(403);
+    }
+
+    process.env.ADMIN_PASSWORD = PRIVATE_PASSWORD;
+    try {
+      const app = await newApp({ dbPath, production: true });
+      const login = { email: DEFAULT_ADMIN.email, password: PRIVATE_PASSWORD };
+      const res = await call(app, "POST", "/api/auth/login", login);
+      expect(res.status).toBe(200);
+      expect(res.setCookie).toContain("Secure");
+
+      // A password chosen later is not overwritten by ADMIN_PASSWORD on restart
+      const newPassword = "chosen-in-the-dashboard";
+      const changed = await call(
+        app,
+        "POST",
+        "/api/auth/change-password",
+        { currentPassword: PRIVATE_PASSWORD, newPassword },
+        res.cookie,
+      );
+      expect(changed.status).toBe(200);
+      expect((await call(app, "GET", "/api/admin/overview", undefined, res.cookie)).status).toBe(403);
+      expect((await call(app, "GET", "/api/admin/overview", undefined, changed.cookie)).status).toBe(200);
+      const restarted = await newApp({ dbPath, production: true });
+      expect(
+        (await call(restarted, "POST", "/api/auth/login", { ...login, password: newPassword })).status,
+      ).toBe(200);
+    } finally {
+      delete process.env.ADMIN_PASSWORD;
+    }
+  });
+
+  test("limits repeated sign-in attempts, including parallel ones", async () => {
+    const app = await newApp();
+    const attempts = await Promise.all(
+      Array.from({ length: 12 }, () =>
+        call(app, "POST", "/api/auth/login", { ...DEFAULT_ADMIN, password: "wrong" }),
+      ),
+    );
+    expect(attempts.filter((a) => a.status === 401)).toHaveLength(8);
+    expect((await call(app, "POST", "/api/auth/login", DEFAULT_ADMIN)).status).toBe(429);
+  });
+
+  test("ignores client-supplied forwarding headers unless a proxy is trusted", () => {
+    expect(resolveClientIp("1.1.1.1, 2.2.2.2", "9.9.9.9", false)).toBe("9.9.9.9");
+    expect(resolveClientIp("1.1.1.1, 2.2.2.2", "9.9.9.9", true)).toBe("2.2.2.2");
+  });
+});
+
+describe("guest records", () => {
+  test("appear only after the account confirms its email", async () => {
+    const dbPath = join(dir, "guest.db");
+    const app = await newApp({ dbPath });
+    await paidEnrolment(app);
+    const signUp = (email: string) =>
+      call(app, "POST", "/api/auth/register", { name: "Someone", email, password: "password123" });
+    const owner = await signUp("tunde@example.com");
+    const other = await signUp("other@example.com");
+    const overview = (cookie: string) =>
+      call(app, "GET", "/api/account/overview", undefined, cookie);
+
+    expect((await overview(owner.cookie)).data.registrations).toHaveLength(0);
+
+    expect((await call(app, "POST", "/api/auth/send-verification", {}, owner.cookie)).status).toBe(200);
+    const { db, sqlite } = createDatabase(dbPath);
+    const logs = await db.select().from(emailLogs);
+    sqlite.close();
+    const token = logs.find((l) => l.kind === "email_verification")?.body.match(/verify=(\S+)/)?.[1];
+    expect(token).toBeTruthy();
+
+    // Someone else's session cannot use the token
+    expect((await call(app, "POST", "/api/auth/verify-email", { token }, other.cookie)).status).toBe(400);
+    expect((await call(app, "POST", "/api/auth/verify-email", { token }, owner.cookie)).status).toBe(200);
+    expect((await overview(owner.cookie)).data.registrations).toHaveLength(1);
+    expect((await overview(other.cookie)).data.registrations).toHaveLength(0);
+  });
+
+  test("enrolling while signed in shows up without confirmation", async () => {
+    const app = await newApp();
+    const me = await call(app, "POST", "/api/auth/register", {
+      name: "Ada",
+      email: "ada@example.com",
+      password: "password123",
+    });
+    await paidEnrolment(app, me.cookie);
+    const res = await call(app, "GET", "/api/account/overview", undefined, me.cookie);
+    expect(res.data.registrations).toHaveLength(1);
+    expect(res.data.registrations[0].assignedTeacher).toBeNull();
+  });
+});
+
+describe("lessons", () => {
+  test("have no link until an admin adds one", async () => {
+    const app = await newApp();
+    const me = await call(app, "POST", "/api/auth/register", {
+      name: "Ada",
+      email: "ada@example.com",
+      password: "password123",
+    });
+    const id = await paidEnrolment(app, me.cookie);
+    const lessons = async () =>
+      (await call(app, "GET", "/api/account/overview", undefined, me.cookie)).data.registrations[0]
+        .sessions as Array<{ id: string; meetUrl: string }>;
+
+    const before = await lessons();
+    expect(before).toHaveLength(24);
+    expect(before.every((l) => l.meetUrl === "")).toBe(true);
+    const join = `/api/account/sessions/${before[0]!.id}/join`;
+    expect((await call(app, "POST", join, {}, me.cookie)).status).toBe(409);
+
+    const url = "https://meet.google.com/real-room";
+    const path = `/api/admin/registrations/${id}/lesson-link`;
+    expect((await call(app, "PUT", path, { url }, me.cookie)).status).toBe(403);
+    const admin = await call(app, "POST", "/api/auth/login", DEFAULT_ADMIN);
+    expect((await call(app, "PUT", path, { url: "javascript:alert(1)" }, admin.cookie)).status).toBe(400);
+    expect((await call(app, "PUT", path, { url }, admin.cookie)).status).toBe(200);
+    expect((await lessons()).every((l) => l.meetUrl === url)).toBe(true);
+    const list = await call(app, "GET", "/api/admin/registrations", undefined, admin.cookie);
+    expect(list.data.registrations[0].lessonLink).toBe(url);
+    expect((await call(app, "POST", join, {}, me.cookie)).data.meetUrl).toBe(url);
+  });
+
+  test("keep the student's local time across time zones and clock changes", () => {
+    const starts = (timeZone: string, after: string, weekdays: number[], count: number) =>
+      buildLessonStarts({ after: new Date(after), timeZone, weekdays, hours: 18, minutes: 0, count })
+        .map((d) => d.toISOString());
+
+    expect(starts("Africa/Lagos", "2027-01-01T00:00:00Z", [1], 1)).toEqual(["2027-01-04T17:00:00.000Z"]);
+    // UK clocks go forward on 28 March 2027
+    expect(starts("Europe/London", "2027-03-20T00:00:00Z", [1], 2)).toEqual([
+      "2027-03-22T18:00:00.000Z",
+      "2027-03-29T17:00:00.000Z",
+    ]);
+    // Already Tuesday in Sydney while still Monday in UTC
+    expect(starts("Australia/Sydney", "2027-01-04T20:00:00Z", [2], 1)).toEqual(["2027-01-05T07:00:00.000Z"]);
+    // Today's slot has passed, so it moves to next week
+    expect(starts("Africa/Lagos", "2027-01-04T18:00:00Z", [1], 1)).toEqual(["2027-01-11T17:00:00.000Z"]);
+  });
+
+  test("rejects an unknown time zone", async () => {
+    const res = await call(await newApp(), "POST", "/api/registrations", enrolment({ timezone: "Lagos time" }));
+    expect(res.status).toBe(400);
+  });
+
+  test("invented links from earlier versions are removed", async () => {
+    const dbPath = join(dir, "links.db");
+    const app = await newApp({ dbPath });
+    await paidEnrolment(app);
+    const { sqlite } = createDatabase(dbPath);
+    sqlite.exec("UPDATE lesson_sessions SET meet_url='https://meet.google.com/abc', meet_provider_mode='sandbox'");
+    sqlite.close();
+    const reopened = createDatabase(dbPath).sqlite;
+    expect(reopened.query("SELECT DISTINCT meet_url u FROM lesson_sessions").all()).toEqual([{ u: "" }]);
+    reopened.close();
+  });
+});
+
+describe("data safety", () => {
+  test("backup includes recent writes", async () => {
+    const app = await newApp({ dbPath: join(dir, "live.db") });
+    const admin = await call(app, "POST", "/api/auth/login", DEFAULT_ADMIN);
+    await paidEnrolment(app);
+    const res = await app.handle(
+      new Request("http://localhost/api/admin/backup", { headers: { cookie: admin.cookie } }),
+    );
+    expect(res.status).toBe(200);
+    const file = join(dir, "backup.db");
+    writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+    const backup = new Database(file, { readonly: true });
+    expect(backup.query("SELECT payment_status s FROM registrations").all()).toEqual([{ s: "paid" }]);
+    backup.close();
+  });
+
+  test("refuses to start on Cloud Run unless data loss is accepted", () => {
+    expect(checkProductionConfig({ K_SERVICE: "x" }).errors).toHaveLength(1);
+    expect(checkProductionConfig({ K_SERVICE: "x", ALLOW_EPHEMERAL_DATA: "true" }).errors).toHaveLength(0);
+    expect(checkProductionConfig({}).errors).toHaveLength(0);
+  });
+});

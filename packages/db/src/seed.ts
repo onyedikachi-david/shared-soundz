@@ -1,50 +1,98 @@
-import { count } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import { createDatabase, type SharedSoundzDb } from "./client.ts";
 import {
   faqs,
   products,
   programmes,
+  sessions,
   siteSettings,
   teachers,
   users,
 } from "./schema.ts";
 
-export async function seedDatabase(db: SharedSoundzDb) {
+const DEFAULT_ADMIN_EMAIL = "admin@sharedsoundz.com";
+const DEFAULT_ADMIN_PASSWORD = "SoundzAdmin2026!";
+const DEMO_STUDENT_EMAIL = "student@sharedsoundz.com";
+const DEMO_STUDENT_PASSWORD = "Student2026!";
+
+/** Not a valid hash, so no password can ever match it. */
+export const LOCKED_PASSWORD_HASH = "!locked";
+
+export interface SeedOptions {
+  /** Never leave an account usable with a password published in this repository. */
+  production?: boolean;
+  /** First admin password in production. Ignored once the admin has a private password. */
+  adminPassword?: string;
+}
+
+const hashPassword = (password: string) =>
+  Bun.password.hash(password, { algorithm: "argon2id" });
+
+async function productionAdminHash(adminPassword: string | undefined): Promise<string> {
+  const password = adminPassword?.trim() ?? "";
+  if (password.length >= 12 && password !== DEFAULT_ADMIN_PASSWORD) return hashPassword(password);
+  console.warn(
+    `[security] ${DEFAULT_ADMIN_EMAIL} is locked. Set ADMIN_PASSWORD (at least 12 characters, not the documented default) and restart to enable it.`,
+  );
+  return LOCKED_PASSWORD_HASH;
+}
+
+/** Replaces published default passwords on databases that were created before this check existed. */
+async function secureDefaultAccounts(db: SharedSoundzDb, adminPassword: string | undefined) {
+  for (const [email, defaultPassword] of [
+    [DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_PASSWORD],
+    [DEMO_STUDENT_EMAIL, DEMO_STUDENT_PASSWORD],
+  ] as const) {
+    const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    if (!user) continue;
+    const locked = user.passwordHash === LOCKED_PASSWORD_HASH;
+    if (!locked && !(await Bun.password.verify(defaultPassword, user.passwordHash))) continue;
+
+    const passwordHash =
+      email === DEFAULT_ADMIN_EMAIL
+        ? await productionAdminHash(adminPassword)
+        : LOCKED_PASSWORD_HASH;
+    await db.update(users).set({ passwordHash }).where(eq(users.id, user.id));
+    await db.delete(sessions).where(eq(sessions.userId, user.id));
+  }
+}
+
+export async function seedDatabase(db: SharedSoundzDb, options: SeedOptions = {}) {
   const now = new Date().toISOString();
 
-  // 1. Seed default Admin & Demo Student accounts if no users exist
+  // 1. Seed the admin account (plus a demo student outside production) if no users exist
   const [userRow] = await db.select({ value: count() }).from(users);
   if ((userRow?.value ?? 0) === 0) {
-    const adminHash = await Bun.password.hash("SoundzAdmin2026!", {
-      algorithm: "argon2id",
+    await db.insert(users).values({
+      id: "usr_admin_01",
+      name: "Shared Soundz Administrator",
+      email: DEFAULT_ADMIN_EMAIL,
+      passwordHash: options.production
+        ? await productionAdminHash(options.adminPassword)
+        : await hashPassword(DEFAULT_ADMIN_PASSWORD),
+      role: "admin",
+      phone: "+234 801 234 5678",
+      country: "Nigeria",
+      timezone: "Africa/Lagos",
+      emailVerified: true,
+      createdAt: now,
     });
-    const studentHash = await Bun.password.hash("Student2026!", {
-      algorithm: "argon2id",
-    });
-    await db.insert(users).values([
-      {
-        id: "usr_admin_01",
-        name: "Shared Soundz Administrator",
-        email: "admin@sharedsoundz.com",
-        passwordHash: adminHash,
-        role: "admin",
-        phone: "+234 801 234 5678",
-        country: "Nigeria",
-        timezone: "Africa/Lagos",
-        createdAt: now,
-      },
-      {
+    if (!options.production) {
+      await db.insert(users).values({
         id: "usr_student_01",
         name: "Adaeze Okafor",
-        email: "student@sharedsoundz.com",
-        passwordHash: studentHash,
+        email: DEMO_STUDENT_EMAIL,
+        passwordHash: await hashPassword(DEMO_STUDENT_PASSWORD),
         role: "student",
         phone: "+44 7700 900123",
         country: "United Kingdom",
         timezone: "Europe/London",
+        emailVerified: true,
         createdAt: now,
-      },
-    ]);
+      });
+    }
+  } else if (options.production) {
+    await secureDefaultAccounts(db, options.adminPassword);
   }
 
   // 2. Seed Online Music Academy Programmes (Piano & Violin × Beginner, Intermediate, Premium)
@@ -608,6 +656,9 @@ export async function seedDatabase(db: SharedSoundzDb) {
 
 if (import.meta.main) {
   const { db } = createDatabase();
-  await seedDatabase(db);
+  await seedDatabase(db, {
+    production: process.env.NODE_ENV === "production",
+    adminPassword: process.env.ADMIN_PASSWORD,
+  });
   console.log("Shared Soundz database seeded successfully.");
 }

@@ -9,7 +9,16 @@ export const users = sqliteTable("users", {
   phone: text("phone").notNull().default(""),
   country: text("country").notNull().default(""),
   timezone: text("timezone").notNull().default("Africa/Lagos"),
+  emailVerified: integer("email_verified", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull(),
+});
+
+export const emailVerifications = sqliteTable("email_verifications", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: text("expires_at").notNull(),
 });
 
 export const sessions = sqliteTable("sessions", {
@@ -225,7 +234,7 @@ export const lessonSessions = sqliteTable("lesson_sessions", {
   allottedMinutes: integer("allotted_minutes").notNull().default(45),
   meetUrl: text("meet_url").notNull(),
   meetSpaceName: text("meet_space_name").notNull().default(""),
-  meetProviderMode: text("meet_provider_mode").notNull().default("sandbox"), // google_workspace | sandbox
+  meetProviderMode: text("meet_provider_mode").notNull().default("unassigned"), // google_workspace | manual | unassigned
   studentMarkedDone: integer("student_marked_done", { mode: "boolean" }).notNull().default(false),
   studentMarkedAt: text("student_marked_at"),
   meetJoinedAt: text("meet_joined_at"),

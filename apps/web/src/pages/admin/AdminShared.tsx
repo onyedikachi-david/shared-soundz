@@ -22,6 +22,7 @@ export interface AdminRegistrationDto {
   paymentStatus: string;
   enrolmentStatus: string;
   assignedTeacherId: string | null;
+  lessonLink: string;
   adminNotes: string;
   createdAt: string;
 }
@@ -285,6 +286,62 @@ export function AdminSearchBar({
         </div>
       )}
     </div>
+  );
+}
+
+/** Sets one meeting link on all of a student's upcoming lessons. */
+export function LessonLinkField({
+  studentName,
+  value,
+  onSave,
+}: {
+  studentName: string;
+  value: string;
+  onSave: (next: string) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+
+  const dirty = draft.trim() !== value;
+
+  return (
+    <form
+      className="flex items-center gap-1.5"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setSaving(true);
+        try {
+          await onSave(draft.trim());
+        } catch {
+          // The caller reports the error; keep the draft so it can be corrected
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      <input
+        type="url"
+        aria-label={`Lesson link for ${studentName}`}
+        value={draft}
+        disabled={saving}
+        onChange={(e) => setDraft(e.target.value)}
+        placeholder="Paste Meet or Zoom link"
+        className="conservatory-input !w-[210px] !py-1.5 !text-[12.5px]"
+      />
+      {dirty && (
+        <button
+          type="submit"
+          disabled={saving}
+          className="h-8 rounded-lg bg-[var(--accent)] text-white px-2.5 text-[12px] font-medium hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+        >
+          {saving ? "…" : "Save"}
+        </button>
+      )}
+    </form>
   );
 }
 

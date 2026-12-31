@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { sessions, users, type SharedSoundzDb } from "@shared-soundz/db";
+import { emailVerifications, sessions, users, type SharedSoundzDb } from "@shared-soundz/db";
 
 export const SESSION_COOKIE_NAME = "ssmc_session";
 const SESSION_TTL_DAYS = 14;
@@ -12,6 +12,7 @@ export interface SessionUser {
   phone: string;
   country: string;
   timezone: string;
+  emailVerified: boolean;
 }
 
 export async function createSession(
@@ -48,6 +49,7 @@ export async function getSessionUser(
         phone: users.phone,
         country: users.country,
         timezone: users.timezone,
+        emailVerified: users.emailVerified,
       },
     })
     .from(sessions)
@@ -67,4 +69,60 @@ export async function getSessionUser(
 export async function deleteSession(db: SharedSoundzDb, token: string | undefined): Promise<void> {
   if (!token) return;
   await db.delete(sessions).where(eq(sessions.token, token));
+}
+
+/** Never throws: locked accounts hold a value that is not a real hash. */
+export async function passwordMatches(password: string, hash: string): Promise<boolean> {
+  try {
+    return await Bun.password.verify(password, hash);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Guest checkouts are matched to an account by email address, so that match only
+ * counts once the account holder has proved they control the address.
+ */
+export function ownsRecord(
+  user: SessionUser,
+  record: { userId: string | null; email: string },
+): boolean {
+  return record.userId === user.id || (user.emailVerified && record.email === user.email);
+}
+
+const hashToken = (token: string) =>
+  new Bun.CryptoHasher("sha256").update(token).digest("hex");
+
+export async function createEmailVerification(
+  db: SharedSoundzDb,
+  userId: string,
+): Promise<string> {
+  const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+  await db.insert(emailVerifications).values({
+    tokenHash: hashToken(token),
+    userId,
+    expiresAt: new Date(Date.now() + 24 * 3_600_000).toISOString(),
+  });
+  return token;
+}
+
+/**
+ * The token only works for the signed-in account it was issued to. Otherwise someone could
+ * register another person's address and have that person's click verify it for them.
+ */
+export async function confirmEmailVerification(
+  db: SharedSoundzDb,
+  userId: string,
+  token: string,
+): Promise<boolean> {
+  const [row] = await db
+    .select()
+    .from(emailVerifications)
+    .where(eq(emailVerifications.tokenHash, hashToken(token)))
+    .limit(1);
+  if (!row || row.userId !== userId || Date.parse(row.expiresAt) <= Date.now()) return false;
+  await db.update(users).set({ emailVerified: true }).where(eq(users.id, userId));
+  await db.delete(emailVerifications).where(eq(emailVerifications.userId, userId));
+  return true;
 }

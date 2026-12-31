@@ -12,7 +12,8 @@ export interface SendEmailInput {
     | "admin_new_order"
     | "teacher_application_ack"
     | "admin_new_application"
-    | "admin_new_enquiry";
+    | "admin_new_enquiry"
+    | "email_verification";
 }
 
 export async function sendAndLogEmail(

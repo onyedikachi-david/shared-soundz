@@ -8,6 +8,7 @@ export interface UserDto {
   phone: string;
   country: string;
   timezone: string;
+  emailVerified: boolean;
 }
 
 export interface ProgrammeDto {

@@ -18,7 +18,14 @@ export function initSchema(sqlite: Database): void {
       phone TEXT NOT NULL DEFAULT '',
       country TEXT NOT NULL DEFAULT '',
       timezone TEXT NOT NULL DEFAULT 'Africa/Lagos',
+      email_verified INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS email_verifications (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS sessions (
@@ -226,7 +233,7 @@ export function initSchema(sqlite: Database): void {
       allotted_minutes INTEGER NOT NULL DEFAULT 45,
       meet_url TEXT NOT NULL,
       meet_space_name TEXT NOT NULL DEFAULT '',
-      meet_provider_mode TEXT NOT NULL DEFAULT 'sandbox',
+      meet_provider_mode TEXT NOT NULL DEFAULT 'unassigned',
       student_marked_done INTEGER NOT NULL DEFAULT 0,
       student_marked_at TEXT,
       meet_joined_at TEXT,
@@ -252,6 +259,18 @@ export function initSchema(sqlite: Database): void {
   sqlite.exec(
     "CREATE INDEX IF NOT EXISTS idx_payments_provider_checkout_id ON payments (provider_checkout_id)",
   );
+
+  const userCols = sqlite.query("PRAGMA table_info(users)").all() as Array<{ name: string }>;
+  if (!userCols.some((c) => c.name === "email_verified")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0");
+  }
+
+  // Earlier versions stored invented Google Meet codes under this mode; none of them were real rooms.
+  sqlite.exec(`
+    UPDATE lesson_sessions
+    SET meet_url = '', meet_space_name = '', meet_provider_mode = 'unassigned'
+    WHERE meet_provider_mode = 'sandbox'
+  `);
 }
 
 export function createDatabase(dbPath?: string) {

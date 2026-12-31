@@ -17,7 +17,9 @@ import {
 import { toast } from "sonner";
 import { formatMoney, type Currency } from "@shared-soundz/core";
 import { AppLink, BrandMark, ConservatoryImage } from "@/components/StudioPrimitives.tsx";
+import { ChangePasswordCard } from "@/components/ChangePasswordCard.tsx";
 import { Select } from "@/components/Select.tsx";
+import { rememberVerificationToken, VerifyEmailBanner } from "@/components/VerifyEmailBanner.tsx";
 import { apiFetch } from "@/lib/api.ts";
 import { useApp } from "@/lib/context.tsx";
 
@@ -32,7 +34,7 @@ interface LessonSessionDto {
   allottedMinutes: number;
   meetUrl: string;
   meetSpaceName: string;
-  meetProviderMode: "google_workspace" | "sandbox" | string;
+  meetProviderMode: "google_workspace" | "manual" | "unassigned" | string;
   studentMarkedDone: boolean;
   studentMarkedAt: string | null;
   meetJoinedAt: string | null;
@@ -89,41 +91,48 @@ interface AccountOverview {
   }>;
 }
 
-const WEEKDAY_NAMES = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-] as const;
+/** Lessons are shown in the enrolment's time zone, so they match the time the student chose. */
+function safeZone(timeZone: string | undefined): string | undefined {
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone });
+    return timeZone;
+  } catch {
+    return undefined;
+  }
+}
 
-function fmtShortDate(iso: string) {
+function fmtShortDate(iso: string, timeZone?: string) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleDateString("en-GB", {
     weekday: "short",
     day: "numeric",
     month: "short",
+    timeZone,
   });
 }
 
-function fmtCompactDate(iso: string) {
+function fmtCompactDate(iso: string, timeZone?: string) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleDateString("en-GB", {
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone,
   });
 }
 
-function fmtTimeRange(startIso: string, endIso: string) {
+function fmtTimeRange(startIso: string, endIso: string, timeZone?: string) {
   const s = new Date(startIso);
   const e = new Date(endIso);
   if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return "";
-  const opts: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hour12: false };
+  const opts: Intl.DateTimeFormatOptions = {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone,
+  };
   return `${s.toLocaleTimeString("en-GB", opts)}–${e.toLocaleTimeString("en-GB", opts)}`;
 }
 
@@ -138,6 +147,8 @@ export function AccountPage() {
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  useEffect(() => rememberVerificationToken(), []);
+
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["account-overview"],
     queryFn: () => apiFetch<AccountOverview>("/api/account/overview"),
@@ -151,6 +162,7 @@ export function AccountPage() {
   }, [regs, selectedRegId]);
 
   const sessions = activeReg?.sessions ?? [];
+  const lessonZone = safeZone(activeReg?.timezone);
   const completedCount = sessions.filter((s) => s.studentMarkedDone).length;
   const verifiedCount = sessions.filter((s) => s.meetVerificationStatus === "verified").length;
   const progressRatio = sessions.length > 0 ? completedCount / sessions.length : 0;
@@ -193,21 +205,21 @@ export function AccountPage() {
   const recurringSlots = useMemo(() => {
     const week1 = sessions.filter((s) => s.weekNumber === 1);
     const source = week1.length > 0 ? week1 : sessions.slice(0, 3);
-    const seen = new Map<number, { dayName: string; time: string; mins: number }>();
+    const seen = new Map<string, { dayName: string; time: string; mins: number }>();
     for (const s of source) {
       const d = new Date(s.scheduledStart);
       if (Number.isNaN(d.getTime())) continue;
-      const wd = d.getDay();
+      const wd = d.toLocaleDateString("en-GB", { weekday: "long", timeZone: lessonZone });
       if (!seen.has(wd)) {
         seen.set(wd, {
-          dayName: WEEKDAY_NAMES[wd] ?? "",
-          time: fmtTimeRange(s.scheduledStart, s.scheduledEnd),
+          dayName: wd,
+          time: fmtTimeRange(s.scheduledStart, s.scheduledEnd, lessonZone),
           mins: s.allottedMinutes,
         });
       }
     }
     return Array.from(seen.values());
-  }, [sessions]);
+  }, [sessions, lessonZone]);
 
   const handleToggleDone = async (session: LessonSessionDto) => {
     const nextDone = !session.studentMarkedDone;
@@ -277,7 +289,7 @@ export function AccountPage() {
           })),
         };
       });
-      toast.info(`Google Meet opened for Class ${session.sessionNumber}.`);
+      toast.info(`Lesson room opened for Class ${session.sessionNumber}.`);
     } catch {
       // Meet tab already opened
     }
@@ -324,7 +336,7 @@ export function AccountPage() {
       await navigator.clipboard.writeText(session.meetUrl);
       setCopiedId(session.id);
       window.setTimeout(() => setCopiedId((cur) => (cur === session.id ? null : cur)), 1500);
-      toast.success("Google Meet link copied");
+      toast.success("Lesson link copied");
     } catch {
       toast.info(session.meetUrl);
     }
@@ -479,10 +491,10 @@ export function AccountPage() {
                       </span>
                     </>
                   )}
-                  {user.timezone && (
+                  {(activeReg?.timezone || user.timezone) && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span>{user.timezone}</span>
+                      <span>{activeReg?.timezone || user.timezone}</span>
                     </>
                   )}
                 </p>
@@ -504,11 +516,12 @@ export function AccountPage() {
                       {nextSession.topic}
                     </div>
                     <div className="font-data text-[12.5px] text-[var(--ink-on-dark-muted)]">
-                      {fmtShortDate(nextSession.scheduledStart)} ·{" "}
-                      {fmtTimeRange(nextSession.scheduledStart, nextSession.scheduledEnd)}
+                      {fmtShortDate(nextSession.scheduledStart, lessonZone)} ·{" "}
+                      {fmtTimeRange(nextSession.scheduledStart, nextSession.scheduledEnd, lessonZone)}
                     </div>
                   </div>
 
+                  {nextSession.meetUrl ? (
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -516,13 +529,13 @@ export function AccountPage() {
                       className="btn-on-dark flex-1 !min-h-10 !py-2"
                     >
                       <Video className="h-4 w-4" strokeWidth={2} />
-                      <span>Enter Google Meet</span>
+                      <span>Join lesson</span>
                       <ArrowUpRight className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleCopyMeet(nextSession)}
-                      aria-label="Copy Google Meet link"
+                      aria-label="Copy lesson link"
                       className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/20 text-white hover:bg-white/10 transition-colors cursor-pointer"
                     >
                       {copiedId === nextSession.id ? (
@@ -532,6 +545,11 @@ export function AccountPage() {
                       )}
                     </button>
                   </div>
+                  ) : (
+                    <p className="text-[13px] leading-relaxed text-[var(--ink-on-dark-muted)]">
+                      Your coordinator will add the lesson link here before class.
+                    </p>
+                  )}
                 </div>
               ) : (
                 <div className="lg:col-span-5 flex lg:justify-end">
@@ -549,7 +567,7 @@ export function AccountPage() {
                   <span>
                     Term:{" "}
                     <strong className="font-medium text-white">
-                      {fmtCompactDate(activeReg.termStart)} — {fmtCompactDate(activeReg.termEnd)}
+                      {fmtCompactDate(activeReg.termStart, lessonZone)} — {fmtCompactDate(activeReg.termEnd, lessonZone)}
                     </strong>
                   </span>
                   <span className="font-data">
@@ -573,6 +591,8 @@ export function AccountPage() {
             )}
           </div>
         </section>
+
+        <VerifyEmailBanner />
 
         {/* 2. Error / Loading / Main Workspace */}
         {isError ? (
@@ -609,7 +629,7 @@ export function AccountPage() {
                         Class Timeline
                       </h2>
                       <p className="text-[13.5px] text-[var(--ink-muted)] mt-0.5">
-                        Review weekly lessons, check off completed classes, and join Google Meet.
+                        Review weekly lessons, check off completed classes, and join your lessons.
                       </p>
                     </div>
 
@@ -723,18 +743,23 @@ export function AccountPage() {
                               </h3>
 
                               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--ink-muted)] font-data">
-                                <span>{fmtShortDate(session.scheduledStart)}</span>
+                                <span>{fmtShortDate(session.scheduledStart, lessonZone)}</span>
                                 <span aria-hidden="true">·</span>
                                 <span className="inline-flex items-center gap-1">
                                   <Clock className="h-3.5 w-3.5" />
-                                  {fmtTimeRange(session.scheduledStart, session.scheduledEnd)} (
+                                  {fmtTimeRange(session.scheduledStart, session.scheduledEnd, lessonZone)} (
                                   {session.allottedMinutes}m)
                                 </span>
                               </div>
                             </div>
                           </div>
 
-                          {!showAllWeeks && (
+                          {!showAllWeeks && !session.meetUrl && (
+                            <p className="pl-9 text-[13px] text-[var(--ink-muted)]">
+                              Lesson link coming soon
+                            </p>
+                          )}
+                          {!showAllWeeks && session.meetUrl && (
                             <div className="pl-9 flex flex-wrap items-center gap-2">
                               <button
                                 type="button"
@@ -742,7 +767,7 @@ export function AccountPage() {
                                 className="btn-dark !min-h-9 !py-1.5 !px-3.5 !text-[12.5px]"
                               >
                                 <Video className="h-3.5 w-3.5 text-[var(--champagne)]" />
-                                <span>Join Meet</span>
+                                <span>Join lesson</span>
                                 <ArrowUpRight className="h-3 w-3 opacity-75" />
                               </button>
 
@@ -790,8 +815,8 @@ export function AccountPage() {
                     Your studio timetable awaits.
                   </h2>
                   <p className="text-[14.5px] text-[var(--ink-muted)] max-w-md leading-relaxed">
-                    Once your enrolment payment is confirmed, your 12-week schedule, student
-                    checklist, and private Google Meet links appear here automatically.
+                    Once your enrolment payment is confirmed, your 12-week schedule and student
+                    checklist appear here. Your coordinator then adds your lesson link.
                   </p>
                   <div className="pt-2">
                     <AppLink to="/academy" className="btn-primary">
@@ -917,6 +942,8 @@ export function AccountPage() {
                   </div>
                 )}
               </section>
+
+              <ChangePasswordCard />
             </aside>
           </div>
         )}

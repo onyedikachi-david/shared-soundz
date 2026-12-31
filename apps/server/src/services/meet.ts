@@ -118,35 +118,87 @@ export function parsePreferredTime(preferredTime: string): { hours: number; minu
   };
 }
 
-function deterministicMeetCode(seed: string): string {
-  const alphabet = "abcdefghijkmnpqrstuvwxyz";
-  let hash = 2166136261;
-  for (let i = 0; i < seed.length; i++) {
-    hash ^= seed.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
+const FALLBACK_TIME_ZONE = "Africa/Lagos";
+
+export function isValidTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    return false;
   }
-  const pick = (len: number, salt: number) => {
-    let out = "";
-    let h = hash ^ (salt * 2654435761);
-    for (let i = 0; i < len; i++) {
-      h = Math.imul(h ^ (h >>> 15), 2246822507);
-      out += alphabet[Math.abs(h) % alphabet.length];
-    }
-    return out;
-  };
-  return `${pick(3, 1)}-${pick(4, 2)}-${pick(3, 3)}`;
+}
+
+/** Milliseconds the zone is ahead of UTC at the given instant. */
+function zoneOffsetMs(instantMs: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  }).formatToParts(instantMs);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const wallMs = Date.UTC(
+    get("year"),
+    get("month") - 1,
+    get("day"),
+    get("hour"),
+    get("minute"),
+    get("second"),
+  );
+  return wallMs - Math.floor(instantMs / 1000) * 1000;
+}
+
+/** Converts a wall-clock time (encoded as if it were UTC) in a zone to the real instant. */
+function wallTimeToInstant(wallMs: number, timeZone: string): number {
+  const guess = wallMs - zoneOffsetMs(wallMs, timeZone);
+  // The offset at the guess is the right one when a clock change falls in between.
+  return wallMs - zoneOffsetMs(guess, timeZone);
+}
+
+/** Lesson start times that stay at the student's chosen local time, including across clock changes. */
+export function buildLessonStarts(input: {
+  after: Date;
+  timeZone: string;
+  weekdays: number[];
+  hours: number;
+  minutes: number;
+  count: number;
+}): Date[] {
+  const timeZone = isValidTimeZone(input.timeZone) ? input.timeZone : FALLBACK_TIME_ZONE;
+  const afterMs = input.after.getTime();
+  const localNow = new Date(afterMs + zoneOffsetMs(afterMs, timeZone));
+  const starts: Date[] = [];
+
+  for (let day = 0; starts.length < input.count && day < 240; day++) {
+    const wallMs = Date.UTC(
+      localNow.getUTCFullYear(),
+      localNow.getUTCMonth(),
+      localNow.getUTCDate() + day,
+      input.hours,
+      input.minutes,
+    );
+    if (!input.weekdays.includes(new Date(wallMs).getUTCDay())) continue;
+    const instant = wallTimeToInstant(wallMs, timeZone);
+    if (instant > afterMs) starts.push(new Date(instant));
+  }
+  return starts;
 }
 
 /**
  * Provisions a Google Meet link for a single lesson session.
  * When GOOGLE_MEET_ACCESS_TOKEN (Google Workspace OAuth/Service Account) is configured,
  * creates a real space via Google Meet REST API v2 (POST /v2/spaces).
- * Otherwise generates a clean sandbox room URI with matching space resource metadata.
+ * Otherwise returns no link: the lesson stays "unassigned" until an administrator adds one.
  */
-export async function createGoogleMeetSpace(seedKey: string): Promise<{
+export async function createGoogleMeetSpace(): Promise<{
   meetUrl: string;
   meetSpaceName: string;
-  meetProviderMode: "google_workspace" | "sandbox";
+  meetProviderMode: "google_workspace" | "unassigned";
 }> {
   const token = process.env.GOOGLE_MEET_ACCESS_TOKEN?.trim();
   if (token) {
@@ -174,16 +226,11 @@ export async function createGoogleMeetSpace(seedKey: string): Promise<{
         }
       }
     } catch {
-      // Fall back safely to sandbox link if Workspace API is unreachable
+      // Leave the lesson without a link; an administrator can add one
     }
   }
 
-  const code = deterministicMeetCode(seedKey);
-  return {
-    meetUrl: `https://meet.google.com/${code}`,
-    meetSpaceName: `spaces/ssmc-${code}`,
-    meetProviderMode: "sandbox",
-  };
+  return { meetUrl: "", meetSpaceName: "", meetProviderMode: "unassigned" };
 }
 
 /**
@@ -324,26 +371,26 @@ export async function ensureSessionsForRegistration(
   const { hours, minutes } = parsePreferredTime(reg.preferredTime);
   const topicPool = reg.instrument === "violin" ? VIOLIN_TOPICS : PIANO_TOPICS;
 
-  // Start timetable on the first matching weekday on or after registration date
-  const cursor = new Date(reg.createdAt);
-  cursor.setSeconds(0, 0);
-  cursor.setHours(hours, minutes, 0, 0);
+  // First matching weekday from now, so a late payment never books lessons in the past
+  const now = new Date();
+  const starts = buildLessonStarts({
+    after: now,
+    timeZone: reg.timezone,
+    weekdays: preferredWeekdays,
+    hours,
+    minutes,
+    count: schedule.totalSessions,
+  });
 
-  const createdNow = new Date().toISOString();
+  const createdNow = now.toISOString();
   const rowsToInsert: Array<typeof lessonSessions.$inferInsert> = [];
 
-  let sessionNum = 0;
-  let dayOffset = 0;
-  while (sessionNum < schedule.totalSessions && dayOffset < 240) {
-    const candidate = new Date(cursor.getTime() + dayOffset * 86_400_000);
-    dayOffset += 1;
-    if (!preferredWeekdays.includes(candidate.getDay())) continue;
-
-    sessionNum += 1;
+  for (const [index, candidate] of starts.entries()) {
+    const sessionNum = index + 1;
     const weekNumber = Math.ceil(sessionNum / schedule.sessionsPerWeek);
     const startIso = candidate.toISOString();
     const endIso = new Date(candidate.getTime() + schedule.allottedMinutes * 60_000).toISOString();
-    const meet = await createGoogleMeetSpace(`${reg.id}-s${sessionNum}`);
+    const meet = await createGoogleMeetSpace();
     const topic =
       topicPool[(sessionNum - 1) % topicPool.length] ??
       `Week ${weekNumber} · Practical Coaching & Repertoire`;

@@ -269,7 +269,7 @@ export function HomePage() {
                     "Pay in NGN (cards or bank transfer) or USD (international cards). Enrolments and store orders are confirmed only after payment verification, with an automatic email receipt.",
                 },
                 {
-                  title: "Receive faculty assignment and Google Meet link",
+                  title: "Receive faculty assignment and lesson link",
                   detail:
                     "Your coordinator matches your time zone and publishes your 12-week timetable inside My Studio.",
                 },

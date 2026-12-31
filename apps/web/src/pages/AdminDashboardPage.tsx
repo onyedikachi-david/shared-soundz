@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { formatMoney, type Currency } from "@shared-soundz/core";
+import { ChangePasswordCard } from "@/components/ChangePasswordCard.tsx";
 import { AppLink, BrandMark, useFocusTrap } from "@/components/StudioPrimitives.tsx";
 import { apiFetch, type FaqDto, type ProductDto } from "@/lib/api.ts";
 import { useApp } from "@/lib/context.tsx";
@@ -686,6 +687,7 @@ export function AdminDashboardPage() {
           )}
 
           {tab === "general" && (
+            <div className="space-y-6">
             <GeneralAdminSection
               settings={settingsQ.data?.settings ?? {}}
               settingsLoading={settingsQ.isLoading}
@@ -699,6 +701,8 @@ export function AdminDashboardPage() {
               onChanged={refreshAll}
               onRetry={refreshAll}
             />
+            <ChangePasswordCard />
+            </div>
           )}
         </main>
       </div>

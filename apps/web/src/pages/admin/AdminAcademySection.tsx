@@ -7,6 +7,7 @@ import { Select } from "@/components/Select.tsx";
 import { apiFetch } from "@/lib/api.ts";
 import {
   AdminSearchBar,
+  LessonLinkField,
   QueryStateGuard,
   SafeStatusSelect,
   StatusPill,
@@ -238,6 +239,22 @@ export function AcademyAdminSection({
     }
   };
 
+  const saveLessonLink = async (id: string, url: string) => {
+    try {
+      const res = await apiFetch<{ updatedLessons: number }>(
+        `/api/admin/registrations/${id}/lesson-link`,
+        { method: "PUT", body: JSON.stringify({ url }) },
+      );
+      toast.success(
+        `Link ${url ? "added to" : "removed from"} ${res.updatedLessons} upcoming lesson(s).`,
+      );
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save the lesson link.");
+      throw err;
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -397,13 +414,14 @@ export function AcademyAdminSection({
                     <th className="py-3.5 px-4">Course &amp; Schedule</th>
                     <th className="py-3.5 px-4">Payment</th>
                     <th className="py-3.5 px-4">Enrolment Status</th>
-                    <th className="py-3.5 px-5">Assigned Teacher</th>
+                    <th className="py-3.5 px-4">Assigned Teacher</th>
+                    <th className="py-3.5 px-5">Lesson Link</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--line)]">
                   {filteredRegs.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-12 text-center text-[var(--ink-muted)]">
+                      <td colSpan={6} className="py-12 text-center text-[var(--ink-muted)]">
                         {regSearch || regStatusFilter !== "all"
                           ? "No student enrolments match your filter."
                           : "No student enrolments submitted yet."}
@@ -444,7 +462,7 @@ export function AcademyAdminSection({
                             onSave={(next) => updateRegistration(r.id, { enrolmentStatus: next })}
                           />
                         </td>
-                        <td className="py-4 px-5">
+                        <td className="py-4 px-4">
                           <SafeStatusSelect
                             ariaLabel={`Assigned teacher for ${r.fullName}`}
                             value={r.assignedTeacherId ?? ""}
@@ -455,6 +473,13 @@ export function AcademyAdminSection({
                             onSave={(next) =>
                               updateRegistration(r.id, { assignedTeacherId: next || null })
                             }
+                          />
+                        </td>
+                        <td className="py-4 px-5">
+                          <LessonLinkField
+                            studentName={r.fullName}
+                            value={r.lessonLink}
+                            onSave={(next) => saveLessonLink(r.id, next)}
                           />
                         </td>
                       </tr>

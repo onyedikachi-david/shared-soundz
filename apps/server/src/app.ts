@@ -1,8 +1,9 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { cors } from "@elysiajs/cors";
 import { openapi } from "@elysiajs/openapi";
-import { and, asc, desc, eq, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ne, or } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import {
   answerFromKnowledgeBase,
@@ -28,6 +29,7 @@ import {
   programmes,
   registrations,
   seedDatabase,
+  sessions,
   siteSettings,
   teacherApplications,
   teachers,
@@ -35,9 +37,13 @@ import {
   type SharedSoundzDb,
 } from "@shared-soundz/db";
 import {
+  confirmEmailVerification,
+  createEmailVerification,
   createSession,
   deleteSession,
   getSessionUser,
+  ownsRecord,
+  passwordMatches,
   SESSION_COOKIE_NAME,
 } from "./services/auth.ts";
 import {
@@ -50,13 +56,16 @@ import {
 import { getAdminNotificationEmail, sendAndLogEmail } from "./services/email.ts";
 import {
   ensureSessionsForRegistration,
+  isValidTimeZone,
   syncGoogleMeetSessionDuration,
 } from "./services/meet.ts";
 import {
   BachsApiError,
   createPaymentService,
+  PaymentsUnavailableError,
   type BachsRuntimeConfig,
 } from "./services/payments.ts";
+import { createRateLimiter, resolveClientIp } from "./services/rate-limit.ts";
 import { getUploadRoot, saveUploadedFile } from "./services/uploads.ts";
 
 function parseJsonArray(raw: string): string[] {
@@ -106,14 +115,42 @@ async function getSettingsMap(db: SharedSoundzDb): Promise<Record<string, string
 export interface CreateAppOptions {
   dbPath?: string;
   serveWebDist?: boolean;
+  /** Turns off demo accounts and test payments, and marks session cookies Secure. */
+  production?: boolean;
   bachs?: BachsRuntimeConfig;
 }
 
 export async function createApp(options: CreateAppOptions = {}) {
-  const { db, path: dbFilePath } = createDatabase(options.dbPath);
-  await seedDatabase(db);
+  const production = options.production ?? false;
+  const { db, sqlite, path: dbFilePath } = createDatabase(options.dbPath);
+  await seedDatabase(db, { production, adminPassword: process.env.ADMIN_PASSWORD });
   const uploadRoot = getUploadRoot();
-  const paymentService = createPaymentService(options.bachs);
+  const paymentService = createPaymentService({
+    allowSandbox: !production || process.env.ALLOW_SANDBOX_PAYMENTS === "true",
+    ...options.bachs,
+  });
+  const loginLimiter = createRateLimiter({ max: 8, windowMs: 15 * 60_000 });
+  const verificationEmailLimiter = createRateLimiter({ max: 3, windowMs: 15 * 60_000 });
+  const trustProxy = process.env.TRUST_PROXY === "true" || Boolean(process.env.K_SERVICE);
+  const sessionCookie = (token: string) => ({
+    value: token,
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: production,
+    path: "/",
+    maxAge: 14 * 86400,
+  });
+
+  const sendVerificationEmail = async (user: { id: string; name: string; email: string }) => {
+    const token = await createEmailVerification(db, user.id);
+    const appUrl = (process.env.APP_URL ?? "http://localhost:5173").replace(/\/+$/, "");
+    return sendAndLogEmail(db, {
+      recipient: user.email,
+      subject: "Confirm your email — Shared Soundz Musical Consult",
+      body: `Hello ${user.name},\n\nConfirm your email address to see lessons and orders placed with it. Open this link in the browser where you are signed in (it expires in 24 hours):\n\n${appUrl}/account?verify=${token}\n\nIf you did not create this account, ignore this email.\n\nShared Soundz Musical Consult`,
+      kind: "email_verification",
+    });
+  };
 
   const resolveUser = async (cookieVal: unknown) => {
     const token = typeof cookieVal === "string" ? cookieVal : undefined;
@@ -412,13 +449,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         });
 
         const session = await createSession(db, id);
-        cookie[SESSION_COOKIE_NAME]?.set({
-          value: session.token,
-          httpOnly: true,
-          sameSite: "lax",
-          path: "/",
-          maxAge: 14 * 86400,
-        });
+        cookie[SESSION_COOKIE_NAME]?.set(sessionCookie(session.token));
 
         return {
           user: {
@@ -429,6 +460,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             phone: body.phone?.trim() ?? "",
             country: body.country?.trim() ?? "",
             timezone: body.timezone?.trim() || "Africa/Lagos",
+            emailVerified: false,
           },
         };
       },
@@ -445,8 +477,24 @@ export async function createApp(options: CreateAppOptions = {}) {
     )
     .post(
       "/api/auth/login",
-      async ({ body, cookie, status }) => {
+      async ({ body, cookie, status, request, server, set }) => {
         const email = body.email.trim().toLowerCase();
+        const clientIp = resolveClientIp(
+          request.headers.get("x-forwarded-for"),
+          server?.requestIP(request)?.address,
+          trustProxy,
+        );
+        const limitKey = `${clientIp}|${email}`;
+        const retryAfter = loginLimiter.retryAfter(limitKey);
+        if (retryAfter > 0) {
+          set.headers["retry-after"] = String(retryAfter);
+          return status(429, {
+            error: `Too many sign-in attempts. Try again in ${Math.ceil(retryAfter / 60)} minute(s).`,
+          });
+        }
+        // Counted before the slow hash check so parallel guesses cannot slip past the limit
+        loginLimiter.hit(limitKey);
+
         const rows = await db
           .select()
           .from(users)
@@ -457,19 +505,14 @@ export async function createApp(options: CreateAppOptions = {}) {
           return status(401, { error: "Invalid email or password." });
         }
 
-        const valid = await Bun.password.verify(body.password, user.passwordHash);
+        const valid = await passwordMatches(body.password, user.passwordHash);
         if (!valid) {
           return status(401, { error: "Invalid email or password." });
         }
+        loginLimiter.reset(limitKey);
 
         const session = await createSession(db, user.id);
-        cookie[SESSION_COOKIE_NAME]?.set({
-          value: session.token,
-          httpOnly: true,
-          sameSite: "lax",
-          path: "/",
-          maxAge: 14 * 86400,
-        });
+        cookie[SESSION_COOKIE_NAME]?.set(sessionCookie(session.token));
 
         return {
           user: {
@@ -480,6 +523,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             phone: user.phone,
             country: user.country,
             timezone: user.timezone,
+            emailVerified: user.emailVerified,
           },
         };
       },
@@ -489,6 +533,77 @@ export async function createApp(options: CreateAppOptions = {}) {
           password: t.String({ minLength: 1 }),
         }),
       },
+    )
+    .post(
+      "/api/auth/change-password",
+      async ({ body, cookie, status }) => {
+        const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+        if (!user) return status(401, { error: "Please sign in first." });
+        const limitKey = `change-password|${user.id}`;
+        if (loginLimiter.retryAfter(limitKey) > 0) {
+          return status(429, { error: "Too many attempts. Please try again later." });
+        }
+        loginLimiter.hit(limitKey);
+
+        const [row] = await db
+          .select({ passwordHash: users.passwordHash })
+          .from(users)
+          .where(eq(users.id, user.id))
+          .limit(1);
+        if (!row || !(await passwordMatches(body.currentPassword, row.passwordHash))) {
+          return status(400, { error: "Your current password is incorrect." });
+        }
+        loginLimiter.reset(limitKey);
+
+        await db
+          .update(users)
+          .set({
+            passwordHash: await Bun.password.hash(body.newPassword, { algorithm: "argon2id" }),
+          })
+          .where(eq(users.id, user.id));
+        // Sign out every other device, then keep this one signed in
+        await db.delete(sessions).where(eq(sessions.userId, user.id));
+        const session = await createSession(db, user.id);
+        cookie[SESSION_COOKIE_NAME]?.set(sessionCookie(session.token));
+        return { ok: true };
+      },
+      {
+        body: t.Object({
+          currentPassword: t.String({ minLength: 1, maxLength: 128 }),
+          newPassword: t.String({ minLength: 12, maxLength: 128 }),
+        }),
+      },
+    )
+    .post("/api/auth/send-verification", async ({ cookie, status }) => {
+      const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+      if (!user) return status(401, { error: "Please sign in first." });
+      if (user.emailVerified) return { ok: true };
+      if (verificationEmailLimiter.retryAfter(user.id) > 0) {
+        return status(429, { error: "Please wait a few minutes before requesting another email." });
+      }
+      verificationEmailLimiter.hit(user.id);
+      const sent = await sendVerificationEmail(user);
+      if (production && sent.status !== "sent") {
+        return status(503, {
+          error: "We could not send the email right now. Please contact us for help.",
+        });
+      }
+      return { ok: true };
+    })
+    .post(
+      "/api/auth/verify-email",
+      async ({ body, cookie, status }) => {
+        const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+        if (!user) return status(401, { error: "Sign in first, then open the link again." });
+        if (user.emailVerified) return { ok: true };
+        if (!(await confirmEmailVerification(db, user.id, body.token))) {
+          return status(400, {
+            error: "This link has expired or belongs to a different account.",
+          });
+        }
+        return { ok: true };
+      },
+      { body: t.Object({ token: t.String({ minLength: 10, maxLength: 200 }) }) },
     )
     .post("/api/auth/logout", async ({ cookie }) => {
       const token =
@@ -564,6 +679,9 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!prog || !prog.active) {
           return status(404, { error: "Selected programme is not available." });
         }
+        if (!isValidTimeZone(body.timezone.trim())) {
+          return status(400, { error: "Please choose a valid time zone." });
+        }
 
         const currentUser = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
         const currency: Currency = body.currency === "USD" ? "USD" : "NGN";
@@ -591,6 +709,9 @@ export async function createApp(options: CreateAppOptions = {}) {
             },
           });
         } catch (err) {
+          if (err instanceof PaymentsUnavailableError) {
+            return status(503, { error: err.message });
+          }
           if (err instanceof BachsApiError) {
             return status(err.retryable ? 503 : 502, {
               error:
@@ -767,6 +888,9 @@ export async function createApp(options: CreateAppOptions = {}) {
             },
           });
         } catch (err) {
+          if (err instanceof PaymentsUnavailableError) {
+            return status(503, { error: err.message });
+          }
           if (err instanceof BachsApiError) {
             return status(err.retryable ? 503 : 502, {
               error:
@@ -891,6 +1015,9 @@ export async function createApp(options: CreateAppOptions = {}) {
             sandboxOutcome: body.sandboxOutcome,
           });
         } catch (err) {
+          if (err instanceof PaymentsUnavailableError) {
+            return status(503, { error: err.message });
+          }
           if (err instanceof BachsApiError) {
             return status(err.retryable ? 503 : 502, {
               ok: false,
@@ -1314,12 +1441,20 @@ export async function createApp(options: CreateAppOptions = {}) {
         db
           .select()
           .from(registrations)
-          .where(eq(registrations.email, user.email))
+          .where(
+            user.emailVerified
+              ? or(eq(registrations.userId, user.id), eq(registrations.email, user.email))
+              : eq(registrations.userId, user.id),
+          )
           .orderBy(desc(registrations.createdAt)),
         db
           .select()
           .from(orders)
-          .where(eq(orders.email, user.email))
+          .where(
+            user.emailVerified
+              ? or(eq(orders.userId, user.id), eq(orders.email, user.email))
+              : eq(orders.userId, user.id),
+          )
           .orderBy(desc(orders.createdAt)),
         db.select().from(programmes),
         db.select().from(teachers),
@@ -1333,9 +1468,7 @@ export async function createApp(options: CreateAppOptions = {}) {
           const prog = progById.get(reg.programmeId);
           const teacher = reg.assignedTeacherId
             ? teacherById.get(reg.assignedTeacherId)
-            : allTeachers.find((tr) =>
-                tr.instrumentSpecialisation.toLowerCase().includes(reg.instrument.toLowerCase()),
-              );
+            : undefined;
           const sessionList = await ensureSessionsForRegistration(db, reg, prog);
           const first = sessionList[0];
           const last = sessionList[sessionList.length - 1];
@@ -1392,7 +1525,7 @@ export async function createApp(options: CreateAppOptions = {}) {
           .where(eq(registrations.id, session.registrationId))
           .limit(1);
         const reg = regRows[0];
-        if (!reg || (reg.email !== user.email && user.role !== "admin")) {
+        if (!reg || (!ownsRecord(user, reg) && user.role !== "admin")) {
           return status(403, { error: "You can only update your own lesson timeline." });
         }
 
@@ -1440,8 +1573,11 @@ export async function createApp(options: CreateAppOptions = {}) {
         .where(eq(registrations.id, session.registrationId))
         .limit(1);
       const reg = regRows[0];
-      if (!reg || (reg.email !== user.email && user.role !== "admin")) {
+      if (!reg || (!ownsRecord(user, reg) && user.role !== "admin")) {
         return status(403, { error: "Access denied for this lesson room." });
+      }
+      if (!session.meetUrl) {
+        return status(409, { error: "Your lesson link has not been added yet." });
       }
 
       const now = new Date().toISOString();
@@ -1485,7 +1621,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         .where(eq(registrations.id, session.registrationId))
         .limit(1);
       const reg = regRows[0];
-      if (!reg || (reg.email !== user.email && user.role !== "admin")) {
+      if (!reg || (!ownsRecord(user, reg) && user.role !== "admin")) {
         return status(403, { error: "Access denied for this lesson session." });
       }
 
@@ -1730,8 +1866,64 @@ export async function createApp(options: CreateAppOptions = {}) {
             .select()
             .from(registrations)
             .orderBy(desc(registrations.createdAt));
-          return { registrations: rows };
+          const linked = await db
+            .select({
+              registrationId: lessonSessions.registrationId,
+              meetUrl: lessonSessions.meetUrl,
+            })
+            .from(lessonSessions)
+            .where(ne(lessonSessions.meetUrl, ""))
+            .orderBy(asc(lessonSessions.sessionNumber));
+          // Later sessions win, so this shows the link used for upcoming lessons
+          const linkByReg = new Map(linked.map((l) => [l.registrationId, l.meetUrl]));
+          return {
+            registrations: rows.map((r) => ({ ...r, lessonLink: linkByReg.get(r.id) ?? "" })),
+          };
         })
+        .put(
+          "/registrations/:id/lesson-link",
+          async ({ params, body, status }) => {
+            const url = body.url.trim();
+            if (url && !(URL.canParse(url) && new URL(url).protocol === "https:")) {
+              return status(400, { error: "Enter a full link starting with https://" });
+            }
+            const [reg] = await db
+              .select()
+              .from(registrations)
+              .where(eq(registrations.id, params.id))
+              .limit(1);
+            if (!reg) return status(404, { error: "Enrolment not found." });
+            const [prog] = await db
+              .select()
+              .from(programmes)
+              .where(eq(programmes.id, reg.programmeId))
+              .limit(1);
+            const scheduled = await ensureSessionsForRegistration(db, reg, prog);
+            if (scheduled.length === 0) {
+              return status(409, {
+                error: "Lessons are scheduled once the enrolment is paid or confirmed.",
+              });
+            }
+            const now = new Date().toISOString();
+            const updated = await db
+              .update(lessonSessions)
+              .set({
+                meetUrl: url,
+                meetSpaceName: "",
+                meetProviderMode: url ? "manual" : "unassigned",
+                updatedAt: now,
+              })
+              .where(
+                and(eq(lessonSessions.registrationId, reg.id), gt(lessonSessions.scheduledEnd, now)),
+              )
+              .returning({ id: lessonSessions.id });
+            if (updated.length === 0) {
+              return status(409, { error: "This term has no upcoming lessons." });
+            }
+            return { ok: true, updatedLessons: updated.length };
+          },
+          { body: t.Object({ url: t.String({ maxLength: 500 }) }) },
+        )
         .patch(
           "/registrations/:id",
           async ({ params, body }) => {
@@ -2138,7 +2330,15 @@ export async function createApp(options: CreateAppOptions = {}) {
           }
           const stamp = new Date().toISOString().slice(0, 10);
           set.headers["content-disposition"] = `attachment; filename="shared-soundz-backup-${stamp}.db"`;
-          return Bun.file(dbFilePath);
+          // Recent writes live in the -wal file, so copying the .db file alone would miss them
+          const snapshot = join(tmpdir(), `shared-soundz-${crypto.randomUUID()}.db`);
+          try {
+            sqlite.query("VACUUM INTO ?").run(snapshot);
+            set.headers["content-type"] = "application/octet-stream";
+            return new Response(readFileSync(snapshot));
+          } finally {
+            rmSync(snapshot, { force: true });
+          }
         }),
     );
 

@@ -50,4 +50,8 @@ docker run -p 3001:3001 \
   shared-soundz
 ```
 
+Before going live, set `APP_URL`, `ADMIN_PASSWORD`, `BACHS_API_KEY` (an `sk_live_` key), `BACHS_WEBHOOK_SECRET` and the `SMTP_*` values in `.env`. The server prints a `[config]` warning at startup for most of these when they are missing.
+
+**Where to host:** run one instance on a host with a persistent disk (a VPS, or Fly.io or Railway with a volume), keeping the two volumes above. Cloud Run is not suitable: its disk is erased on restart, so the server refuses to start there. For a throwaway demo, set `ALLOW_EPHEMERAL_DATA=true` (and `ALLOW_SANDBOX_PAYMENTS=true` for test checkout).
+
 See [ADMIN_GUIDE.md](./ADMIN_GUIDE.md) for administrator login credentials and operating instructions, and [COST_BREAKDOWN.md](./COST_BREAKDOWN.md) for the Section 14 budget and recurring cost breakdown.
