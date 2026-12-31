@@ -1,10 +1,7 @@
-import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
 import { cors } from "@elysiajs/cors";
 import { openapi } from "@elysiajs/openapi";
 import { and, asc, desc, eq, gt, ne, or } from "drizzle-orm";
-import { Elysia, t } from "elysia";
+import { Elysia, t, type ElysiaAdapter } from "elysia";
 import {
   answerFromKnowledgeBase,
   formatMoney,
@@ -17,20 +14,18 @@ import {
   type PaymentProvider,
 } from "@shared-soundz/core";
 import {
-  connectRemoteDatabase,
-  copyRemoteDatabase,
-  createDatabase,
   emailLogs,
   enquiries,
   faqs,
+  hashPassword,
   lessonSessions,
   orders,
+  passwordMatches,
   payments,
   paymentWebhookEvents,
   products,
   programmes,
   registrations,
-  seedDatabase,
   sessions,
   siteSettings,
   teacherApplications,
@@ -45,7 +40,6 @@ import {
   deleteSession,
   getSessionUser,
   ownsRecord,
-  passwordMatches,
   SESSION_COOKIE_NAME,
 } from "./services/auth.ts";
 import {
@@ -77,7 +71,7 @@ import {
   type BachsRuntimeConfig,
 } from "./services/payments.ts";
 import { createRateLimiter, resolveClientIp } from "./services/rate-limit.ts";
-import { createDatabaseStore, createDiskStore, saveUploadedFile } from "./services/uploads.ts";
+import { saveUploadedFile, type FileStore } from "./services/uploads.ts";
 
 function parseJsonArray(raw: string): string[] {
   try {
@@ -123,23 +117,25 @@ async function getSettingsMap(db: SharedSoundzDb): Promise<Record<string, string
   return map;
 }
 
-export interface CreateAppOptions {
-  dbPath?: string;
-  /** Uses a hosted Turso database for records and uploads. Its schema must be set up already. */
-  remoteDatabase?: { url: string; authToken?: string };
-  serveWebDist?: boolean;
+/** Where a host keeps the site's records and uploads. */
+export interface Backend {
+  db: SharedSoundzDb;
+  files: FileStore;
+  /** A copy of the records to download, or null when there is nothing to copy. */
+  backup(): Promise<{ data: Uint8Array | string; extension: "db" | "sql" } | null>;
+}
+
+export interface AppOptions {
   /** Turns off demo accounts and test payments, and marks session cookies Secure. */
   production?: boolean;
   bachs?: BachsRuntimeConfig;
+  /** How Elysia talks to the host. Only needed outside Bun. */
+  adapter?: ElysiaAdapter;
 }
 
-export async function createApp(options: CreateAppOptions = {}) {
+/** The API. It must not touch Bun or the disk, because it also runs on Cloudflare. */
+export function buildApp({ db, files, backup }: Backend, options: AppOptions = {}) {
   const production = options.production ?? false;
-  const remote = options.remoteDatabase && connectRemoteDatabase(options.remoteDatabase);
-  const local = remote ? undefined : createDatabase(options.dbPath);
-  const db = remote ? remote.db : local!.db;
-  if (local) await seedDatabase(db, { production, adminPassword: process.env.ADMIN_PASSWORD });
-  const files = remote ? createDatabaseStore(db) : createDiskStore();
   const paymentService = createPaymentService({
     allowSandbox: !production || process.env.ALLOW_SANDBOX_PAYMENTS === "true",
     ...options.bachs,
@@ -441,7 +437,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     return { alreadyVerified: false };
   };
 
-  const app = new Elysia({ name: "shared-soundz-api" })
+  const app = new Elysia({ name: "shared-soundz-api", ...(options.adapter && { adapter: options.adapter }) })
     .use(
       cors({
         origin: true,
@@ -497,9 +493,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
 
         const id = `usr_${crypto.randomUUID().slice(0, 12)}`;
-        const passwordHash = await Bun.password.hash(body.password, {
-          algorithm: "argon2id",
-        });
+        const passwordHash = await hashPassword(body.password);
         const now = new Date().toISOString();
         await db.insert(users).values({
           id,
@@ -621,7 +615,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         await db
           .update(users)
           .set({
-            passwordHash: await Bun.password.hash(body.newPassword, { algorithm: "argon2id" }),
+            passwordHash: await hashPassword(body.newPassword),
           })
           .where(eq(users.id, user.id));
         // Sign out every other device, then keep this one signed in
@@ -2718,55 +2712,16 @@ export async function createApp(options: CreateAppOptions = {}) {
           return { emails: rows };
         })
         .get("/backup", async ({ status, set }) => {
-          if (local && !existsSync(local.path)) {
-            return status(404, { error: "Database file backup is unavailable in memory mode." });
-          }
-          const stamp = new Date().toISOString().slice(0, 10);
-          set.headers["content-disposition"] = `attachment; filename="shared-soundz-backup-${stamp}.db"`;
-          // Recent writes live in the -wal file, so copying the .db file alone would miss them
-          const snapshot = join(tmpdir(), `shared-soundz-${crypto.randomUUID()}.db`);
-          try {
-            if (remote) await copyRemoteDatabase(remote.client, snapshot);
-            else local!.sqlite.query("VACUUM INTO ?").run(snapshot);
-            set.headers["content-type"] = "application/octet-stream";
-            return new Response(readFileSync(snapshot));
-          } finally {
-            rmSync(snapshot, { force: true });
-          }
+          const copy = await backup();
+          if (!copy) return status(404, { error: "There is no stored database to back up." });
+          const name = `shared-soundz-backup-${new Date().toISOString().slice(0, 10)}.${copy.extension}`;
+          set.headers["content-disposition"] = `attachment; filename="${name}"`;
+          set.headers["content-type"] = "application/octet-stream";
+          return new Response(copy.data);
         }),
     );
-
-  // Serve built React frontend in production (same-origin)
-  if (options.serveWebDist) {
-    const webDistCandidates = [
-      process.env.WEB_DIST_DIR ? resolve(process.env.WEB_DIST_DIR) : null,
-      resolve(process.cwd(), "apps/web/dist"),
-      resolve(dirname(process.execPath), "apps/web/dist"),
-      resolve(import.meta.dir, "../../web/dist"),
-    ].filter((dir): dir is string => Boolean(dir));
-    const webDist = webDistCandidates.find((dir) => existsSync(dir));
-    if (webDist) {
-      const serveStaticOrSpa = ({ path }: { path: string }) => {
-        if (path.startsWith("/api/") || path.startsWith("/uploads/")) {
-          return new Response("Not Found", { status: 404 });
-        }
-        const relPath = path === "/" ? "index.html" : path.replace(/^\/+/, "");
-        const candidate = resolve(webDist, relPath);
-        if (
-          candidate.startsWith(webDist) &&
-          existsSync(candidate) &&
-          statSync(candidate).isFile()
-        ) {
-          return Bun.file(candidate);
-        }
-        return Bun.file(join(webDist, "index.html"));
-      };
-      app.get("/", serveStaticOrSpa);
-      app.get("/*", serveStaticOrSpa);
-    }
-  }
 
   return app;
 }
 
-export type SharedSoundzApp = Awaited<ReturnType<typeof createApp>>;
+export type SharedSoundzApp = ReturnType<typeof buildApp>;

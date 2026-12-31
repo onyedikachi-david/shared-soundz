@@ -1,4 +1,4 @@
-import { blob, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { blob, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
@@ -260,8 +260,9 @@ export const rateLimits = sqliteTable("rate_limits", {
 
 /** Uploads, on hosts without a lasting disk. Elsewhere they are files under UPLOAD_DIR. */
 export const storedFiles = sqliteTable("stored_files", {
-  path: text("path").primaryKey(),
+  path: text("path").notNull(),
+  part: integer("part").notNull(), // large files are split, because hosts limit the size of a row
   contentType: text("content_type").notNull(),
   data: blob("data", { mode: "buffer" }).notNull(),
   createdAt: text("created_at").notNull(),
-});
+}, (table) => [primaryKey({ columns: [table.path, table.part] })]);

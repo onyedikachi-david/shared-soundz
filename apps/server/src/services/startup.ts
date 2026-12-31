@@ -37,8 +37,9 @@ export function checkProductionConfig(env: Env): { errors: string[]; warnings: s
   if (!env.APP_URL?.trim() || env.APP_URL.includes("localhost")) {
     warnings.push("APP_URL is not your public address: payment and email links will point to localhost.");
   }
-  if (!env.SMTP_HOST?.trim() || !env.SMTP_USER?.trim() || !env.SMTP_PASS?.trim()) {
-    warnings.push("SMTP is not configured: receipts and email verification will not be delivered.");
+  const smtp = env.SMTP_HOST?.trim() && env.SMTP_USER?.trim() && env.SMTP_PASS?.trim();
+  if (!smtp && !env.BREVO_API_KEY?.trim()) {
+    warnings.push("Email is not configured: receipts and email verification will not be delivered.");
   }
   return { errors, warnings };
 }

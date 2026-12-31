@@ -1,6 +1,7 @@
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { connectRemoteDatabase, remoteDatabaseConfig, seedDatabase } from "@shared-soundz/db";
+import { seedDatabase } from "@shared-soundz/db";
+import { connectRemoteDatabase, remoteDatabaseConfig } from "@shared-soundz/db/client";
 import { checkProductionConfig } from "../services/startup.ts";
 
 /**

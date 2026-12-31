@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { emailVerifications, sessions, users, type SharedSoundzDb } from "@shared-soundz/db";
 
@@ -71,15 +72,6 @@ export async function deleteSession(db: SharedSoundzDb, token: string | undefine
   await db.delete(sessions).where(eq(sessions.token, token));
 }
 
-/** Never throws: locked accounts hold a value that is not a real hash. */
-export async function passwordMatches(password: string, hash: string): Promise<boolean> {
-  try {
-    return await Bun.password.verify(password, hash);
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Guest checkouts are matched to an account by email address, so that match only
  * counts once the account holder has proved they control the address.
@@ -92,7 +84,7 @@ export function ownsRecord(
 }
 
 const hashToken = (token: string) =>
-  new Bun.CryptoHasher("sha256").update(token).digest("hex");
+  createHash("sha256").update(token).digest("hex");
 
 export async function createEmailVerification(
   db: SharedSoundzDb,

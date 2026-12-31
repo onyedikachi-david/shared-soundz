@@ -1,5 +1,7 @@
 import { count, eq } from "drizzle-orm";
-import { createDatabase, type SharedSoundzDb } from "./client.ts";
+import type { SharedSoundzDb } from "./index.ts";
+import { insertAll } from "./insert-all.ts";
+import { hashPassword, passwordMatches } from "./passwords.ts";
 import {
   faqs,
   products,
@@ -25,9 +27,6 @@ export interface SeedOptions {
   adminPassword?: string;
 }
 
-const hashPassword = (password: string) =>
-  Bun.password.hash(password, { algorithm: "argon2id" });
-
 async function productionAdminHash(adminPassword: string | undefined): Promise<string> {
   const password = adminPassword?.trim() ?? "";
   if (password.length >= 12 && password !== DEFAULT_ADMIN_PASSWORD) return hashPassword(password);
@@ -46,7 +45,7 @@ async function secureDefaultAccounts(db: SharedSoundzDb, adminPassword: string |
     const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
     if (!user) continue;
     const locked = user.passwordHash === LOCKED_PASSWORD_HASH;
-    if (!locked && !(await Bun.password.verify(defaultPassword, user.passwordHash))) continue;
+    if (!locked && !(await passwordMatches(defaultPassword, user.passwordHash))) continue;
 
     const passwordHash =
       email === DEFAULT_ADMIN_EMAIL
@@ -98,7 +97,7 @@ export async function seedDatabase(db: SharedSoundzDb, options: SeedOptions = {}
   // 2. Seed Online Music Academy Programmes (Piano & Violin × Beginner, Intermediate, Premium)
   const [progRow] = await db.select({ value: count() }).from(programmes);
   if ((progRow?.value ?? 0) === 0) {
-    await db.insert(programmes).values([
+    await insertAll(db, programmes, [
       {
         id: "prog_piano_beginner",
         slug: "piano-beginner",
@@ -309,7 +308,7 @@ export async function seedDatabase(db: SharedSoundzDb, options: SeedOptions = {}
   // 3. Seed Music Store Products across categories
   const [prodRow] = await db.select({ value: count() }).from(products);
   if ((prodRow?.value ?? 0) === 0) {
-    await db.insert(products).values([
+    await insertAll(db, products, [
       {
         id: "prod_yamaha_p225",
         slug: "yamaha-p225-88-key-digital-piano",
@@ -519,7 +518,7 @@ export async function seedDatabase(db: SharedSoundzDb, options: SeedOptions = {}
   // 4. Seed Approved Faculty Teachers (future-ready for student assignment)
   const [teacherRow] = await db.select({ value: count() }).from(teachers);
   if ((teacherRow?.value ?? 0) === 0) {
-    await db.insert(teachers).values([
+    await insertAll(db, teachers, [
       {
         id: "tch_01",
         fullName: "Chukwuemeka Nwosu",
@@ -552,7 +551,7 @@ export async function seedDatabase(db: SharedSoundzDb, options: SeedOptions = {}
   // 5. Seed FAQs
   const [faqRow] = await db.select({ value: count() }).from(faqs);
   if ((faqRow?.value ?? 0) === 0) {
-    await db.insert(faqs).values([
+    await insertAll(db, faqs, [
       {
         id: "faq_01",
         category: "Academy",
@@ -644,7 +643,7 @@ export async function seedDatabase(db: SharedSoundzDb, options: SeedOptions = {}
         "Shared Soundz Musical Consult recruits dedicated piano, violin, and music theory educators who combine strong musicianship with clear, empathetic online teaching.",
     };
 
-    await db.insert(siteSettings).values(
+    await insertAll(db, siteSettings, 
       Object.entries(defaults).map(([key, value]) => ({
         key,
         value,
@@ -652,13 +651,4 @@ export async function seedDatabase(db: SharedSoundzDb, options: SeedOptions = {}
       })),
     );
   }
-}
-
-if (import.meta.main) {
-  const { db } = createDatabase();
-  await seedDatabase(db, {
-    production: process.env.NODE_ENV === "production",
-    adminPassword: process.env.ADMIN_PASSWORD,
-  });
-  console.log("Shared Soundz database seeded successfully.");
 }

@@ -1,5 +1,6 @@
-import { connectRemoteDatabase, remoteDatabaseConfig, seedDatabase } from "@shared-soundz/db";
-import { createApp } from "./app.ts";
+import { seedDatabase } from "@shared-soundz/db";
+import { connectRemoteDatabase, remoteDatabaseConfig } from "@shared-soundz/db/client";
+import { createApp } from "./create-app.ts";
 import { checkProductionConfig } from "./services/startup.ts";
 
 const runtimeEnv = process.env;

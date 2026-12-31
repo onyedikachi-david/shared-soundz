@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "bun:test";
-import { createApp } from "./app.ts";
+import { createApp } from "./create-app.ts";
 
 function signBachsWebhook(secret: string, body: string, nowSeconds = Math.floor(Date.now() / 1000)) {
   const timestamp = String(nowSeconds);

@@ -1,5 +1,5 @@
-import { remoteDatabaseConfig } from "@shared-soundz/db";
-import { createApp } from "../app.ts";
+import { remoteDatabaseConfig } from "@shared-soundz/db/client";
+import { createApp } from "../create-app.ts";
 
 // Answers every /api and /uploads request on Vercel. The build has already set up the database.
 const remoteDatabase = remoteDatabaseConfig();

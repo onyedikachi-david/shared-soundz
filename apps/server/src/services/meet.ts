@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { parseProgrammeSchedule } from "@shared-soundz/core";
-import {
+import { insertAll,
   lessonSessions,
   type programmes,
   type registrations,
@@ -406,7 +406,7 @@ export async function ensureSessionsForRegistration(
 
   if (rowsToInsert.length > 0) {
     // The ids are the same for every request, so two arriving together cannot both book the term
-    await db.insert(lessonSessions).values(rowsToInsert).onConflictDoNothing();
+    await insertAll(db, lessonSessions, rowsToInsert);
   }
 
   return db
