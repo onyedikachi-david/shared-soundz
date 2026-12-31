@@ -1,4 +1,3 @@
-import nodemailer from "nodemailer";
 import { emailLogs, type SharedSoundzDb } from "@shared-soundz/db";
 
 export interface SendEmailInput {
@@ -12,7 +11,14 @@ export interface SendEmailInput {
     | "admin_new_order"
     | "teacher_application_ack"
     | "admin_new_application"
-    | "admin_new_enquiry";
+    | "admin_new_enquiry"
+    | "email_verification"
+    | "lesson_times_approved"
+    | "lesson_times_proposed"
+    | "admin_lesson_times_reply"
+    | "lesson_moved"
+    | "lesson_move_declined"
+    | "admin_lesson_move_request";
 }
 
 export async function sendAndLogEmail(
@@ -31,8 +37,19 @@ export async function sendAndLogEmail(
   let status: "sent" | "logged_locally" | "failed" = "logged_locally";
   let errorMessage = "";
 
-  if (smtpHost && smtpUser && smtpPass) {
+  const brevoKey = process.env.BREVO_API_KEY?.trim();
+
+  if (brevoKey) {
     try {
+      await sendWithBrevo(brevoKey, smtpFrom, input);
+      status = "sent";
+    } catch (err) {
+      status = "failed";
+      errorMessage = err instanceof Error ? err.message : String(err);
+    }
+  } else if (smtpHost && smtpUser && smtpPass) {
+    try {
+      const { default: nodemailer } = await import("nodemailer");
       const transporter = nodemailer.createTransport({
         host: smtpHost,
         port: Number(process.env.SMTP_PORT || 587),
@@ -64,6 +81,26 @@ export async function sendAndLogEmail(
   });
 
   return { status };
+}
+
+/** Sends over HTTPS, for hosts such as Cloudflare and Render that restrict SMTP. */
+async function sendWithBrevo(apiKey: string, from: string, input: SendEmailInput): Promise<void> {
+  const named = /^\s*"?(.*?)"?\s*<(.+)>\s*$/.exec(from);
+  const sender = named ? { name: named[1], email: named[2] } : { email: from };
+  const response = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: { "api-key": apiKey, "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({
+      sender,
+      to: [{ email: input.recipient }],
+      subject: input.subject,
+      textContent: input.body,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    throw new Error(`Brevo refused the email (${response.status}): ${(await response.text()).slice(0, 300)}`);
+  }
 }
 
 export function getAdminNotificationEmail(): string {

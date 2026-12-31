@@ -1,0 +1,110 @@
+/* Cut-paper parts shared by every page outside the homepage. Tokens live in studio.css, torn outlines in torn.css. */
+.wrap-page { width: 100%; max-width: 1440px; margin-inline: auto; padding-inline: 16px; }
+@media (min-width: 40rem) { .wrap-page { padding-inline: 24px; } }
+@media (min-width: 64rem) { .wrap-page { padding-inline: 64px; } }
+
+/* Colour fields */
+.tone-pear { --sc: var(--pear); --on: var(--ink); --on-soft: var(--ink-2); }
+.tone-coral { --sc: var(--coral); --on: var(--ink); --on-soft: var(--ink); }
+.tone-sugar { --sc: var(--sugar); --on: var(--ink); --on-soft: var(--ink-2); }
+.tone-blue { --sc: var(--accent); --on: var(--ink-on-dark); --on-soft: var(--ink-on-dark); }
+.tone-ink { --sc: var(--stage); --on: var(--ink-on-dark); --on-soft: var(--ink-on-dark-muted); }
+.tone-card { --sc: var(--surface); --on: var(--ink); --on-soft: var(--ink-muted); }
+
+/* Page opening: a paper field torn along its lower edge */
+.phero { position: relative; isolation: isolate; overflow: clip; color: var(--on); background: var(--grain), var(--fibre), var(--sc); }
+.phero::before, .phero::after { content: ""; position: absolute; z-index: -1; inset: auto 0 -56px; height: 96px; clip-path: var(--b1); }
+.phero::before { background: var(--surface); translate: 0 -6px; }
+.phero::after { background: var(--canvas); }
+.phero-in { display: grid; gap: 40px; align-items: center; padding-block: 48px 88px; }
+.phero h1 { max-width: 15ch; font-size: clamp(2.75rem, 5.4vw, 5rem); font-weight: 700; line-height: 0.98; letter-spacing: -0.03em; text-wrap: balance; overflow-wrap: break-word; }
+.phero .lead { margin-top: 20px; max-width: 46ch; color: var(--on-soft); font-size: clamp(1.125rem, 0.35vw + 1rem, 1.375rem); font-weight: 500; line-height: 1.45; text-wrap: pretty; }
+.phero-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 20px; margin-top: 28px; }
+.phero--compact .phero-in { padding-block: 32px 72px; }
+.phero--compact h1 { max-width: 22ch; font-size: clamp(2.25rem, 4vw, 3.5rem); }
+@media (min-width: 60rem) {
+  .phero-in { padding-block: 72px 128px; }
+  .phero--split .phero-in { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 64px; }
+  .phero--compact .phero-in { padding-block: 48px 88px; }
+}
+
+/* Torn sheets */
+.paper { position: relative; isolation: isolate; color: var(--on); filter: var(--shadow-paper); }
+.paper::before, .paper::after { content: ""; position: absolute; inset: 0; }
+.paper::before { z-index: -2; background: var(--surface); clip-path: var(--s1); }
+.paper::after { z-index: -1; background: var(--grain), var(--fibre), var(--sc); clip-path: var(--s1i); }
+.paper--b::before { clip-path: var(--s2); }
+.paper--b::after { clip-path: var(--s2i); }
+
+/* Full-width torn band */
+.pband { position: relative; isolation: isolate; padding-block: 88px; color: var(--on); }
+.pband::before, .pband::after { content: ""; position: absolute; inset: 0; }
+.pband::before { z-index: -2; background: var(--surface); clip-path: var(--b1); }
+.pband::after { z-index: -1; background: var(--grain), var(--fibre), var(--sc); clip-path: var(--b1i); }
+@media (min-width: 60rem) { .pband { padding-block: 128px; } }
+
+/* Torn photographs, optionally over two paper mats */
+.torn { position: relative; margin: 0; filter: var(--shadow-paper); }
+.torn::before { content: ""; position: absolute; inset: -5px; background: var(--surface); clip-path: var(--p1); }
+.torn img { position: relative; display: block; width: 100%; height: 100%; object-fit: cover; clip-path: var(--p1i); }
+.collage-p { position: relative; margin: 8px 24px 0 16px; }
+.collage-p .torn { aspect-ratio: 4 / 3; }
+.collage-p i { position: absolute; background: var(--grain), var(--fibre), var(--mc); }
+.collage-p i:nth-of-type(1) { --mc: var(--mat-1, var(--accent)); inset: -14px -22px 10px 34px; rotate: 3deg; clip-path: var(--s1); }
+.collage-p i:nth-of-type(2) { --mc: var(--mat-2, var(--coral)); inset: 18px 30px -18px -16px; rotate: -3deg; clip-path: var(--s2); }
+
+/* Headings inside pages */
+.h-section { max-width: 24ch; font-size: clamp(2rem, 2.5vw + 1rem, 3.5rem); font-weight: 650; line-height: 1.04; letter-spacing: -0.03em; text-wrap: balance; }
+.h-block { font-size: clamp(1.5rem, 1vw + 1.1rem, 2rem); font-weight: 650; line-height: 1.12; letter-spacing: -0.025em; text-wrap: balance; }
+.h-name { font-size: clamp(2.5rem, 6.6vw, 6rem); font-weight: 700; line-height: 0.96; letter-spacing: -0.035em; overflow-wrap: break-word; }
+.price-xl { font-size: clamp(2.75rem, 4.2vw, 4rem); font-weight: 800; line-height: 1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+
+/* Plain card for forms, tables and records */
+.card { border-radius: 20px; background: var(--grain), var(--surface); box-shadow: 0 2px 3px oklch(20% 0.014 255 / 0.1), 0 14px 28px -8px oklch(20% 0.014 255 / 0.18); }
+
+/* Chunky paper choice, for radios, filters and tabs */
+.pick { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 8px 18px; border-radius: 14px; background: var(--grain), var(--surface); box-shadow: inset 0 0 0 1px var(--line), 0 4px 0 0 var(--edge-paper); color: var(--ink); font-size: 1rem; font-weight: 600; cursor: pointer; transition: translate 120ms cubic-bezier(0.22, 1, 0.36, 1); }
+.pick:hover { translate: 0 -2px; }
+.pick:active { translate: 0 2px; }
+.pick:is([aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]) { background: var(--grain), var(--stage); box-shadow: 0 2px 0 0 var(--accent); color: var(--ink-on-dark); translate: 0 2px; }
+.tone-blue .pick:is([aria-checked="true"], [aria-pressed="true"]) { background: var(--grain), var(--pear); box-shadow: 0 2px 0 0 oklch(72% 0.16 92); color: var(--ink); }
+.pick--tall { flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px; text-align: left; }
+.pick:disabled { opacity: 0.55; cursor: not-allowed; }
+.tone-blue :focus-visible, .tone-ink :focus-visible { outline-color: var(--pear); }
+
+.textlink { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; cursor: pointer; }
+.textlink:hover { text-decoration-thickness: 4px; }
+
+/* Folds: course details and questions */
+.fold > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; font-weight: 600; cursor: pointer; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: "+"; flex: none; font-size: 1.75rem; font-weight: 500; line-height: 1; }
+.fold[open] > summary::after { content: "\2212"; }
+.ticks { display: grid; gap: 8px; margin: 0; padding-left: 1.1em; list-style: disc; line-height: 1.4; }
+
+/* Courses */
+.courses { display: grid; gap: 24px; align-items: start; }
+.course { display: flex; flex-direction: column; padding: 40px 28px 32px; }
+@media (min-width: 60rem) {
+  .courses { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0; }
+  .course { margin-right: -14px; padding: 48px 40px 36px 36px; }
+  .course:nth-child(even) { margin-top: 40px; z-index: 1; }
+  .course:last-child { margin-right: 0; }
+}
+
+/* A date torn off a calendar */
+.datebit::before, .datebit::after { border-radius: 14px; clip-path: none; }
+.datebit::before { inset: -3px; }
+.datebit { display: grid; place-content: center; width: 72px; height: 80px; flex: none; text-align: center; line-height: 1; }
+.datebit b { display: block; font-size: 1.75rem; font-weight: 800; letter-spacing: -0.03em; }
+.datebit span { display: block; margin-bottom: 4px; font-size: 0.875rem; font-weight: 600; }
+
+/* Decorative keyboard along the bottom of the sign-in page */
+.keystrip { position: relative; display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 4px; height: 120px; background: var(--stage); }
+.keystrip i { position: relative; border-radius: 0 0 12px 12px; margin-bottom: 14px; background: var(--grain), var(--surface); box-shadow: 0 8px 0 0 var(--edge-paper); clip-path: inset(0 0 -10px 0); }
+.keystrip i.sharp::after { content: ""; position: absolute; z-index: 1; top: 0; left: calc(100% + 2px); width: 58%; height: 62px; translate: -50% 0; border-radius: 0 0 8px 8px; background: var(--grain), var(--stage); }
+.keystrip i.sharp { clip-path: none; }
+.keystrip i.hot { background: var(--grain), var(--coral); }
+@media (max-width: 40rem) { .keystrip { grid-template-columns: repeat(7, minmax(0, 1fr)); height: 96px; } .keystrip i:nth-child(n + 8) { display: none; } .keystrip i.sharp::after { height: 46px; } .keystrip i:nth-child(7)::after { display: none; } }
+
+@media (prefers-reduced-motion: reduce) { .pick { transition: none; } }

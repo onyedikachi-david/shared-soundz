@@ -104,9 +104,9 @@ export function RecruitmentAdminSection({
             onRetry={onRetry}
             label="teacher applications"
           >
-            <div className="divide-y divide-[var(--line)] rounded-2xl bg-[var(--surface)] border border-[var(--line)]">
+            <div className="divide-y divide-[var(--line)] card">
               {filteredApps.length === 0 ? (
-                <div className="p-12 text-center text-[14px] text-[var(--ink-muted)]">
+                <div className="p-12 text-center text-[15.5px] text-[var(--ink-muted)]">
                   {search || statusFilter !== "all"
                     ? "No applications match your filter."
                     : "No educator applications submitted yet."}
@@ -119,14 +119,14 @@ export function RecruitmentAdminSection({
                         <div className="font-medium text-[15.5px] text-[var(--ink)]">
                           {a.fullName}
                         </div>
-                        <div className="text-[13px] text-[var(--ink-muted)]">
-                          {a.email} · {a.country} · {a.instrumentSpecialisation}
+                        <div className="text-[14.5px] text-[var(--ink-muted)]">
+                          {a.email}, {a.country}, {a.instrumentSpecialisation}
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <a
                           href={`/api/admin/applications/${a.id}/cv`}
-                          className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-[var(--line-strong)] bg-[var(--canvas)] px-3 text-[12px] font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+                          className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-[var(--line-strong)] bg-[var(--canvas)] px-3 text-[14px] font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
                         >
                           <Download className="h-3.5 w-3.5" />
                           CV ({a.cvFilename})
@@ -142,10 +142,10 @@ export function RecruitmentAdminSection({
                         />
                       </div>
                     </div>
-                    <p className="text-[13.5px] text-[var(--ink-2)] leading-relaxed">
+                    <p className="text-[15px] text-[var(--ink-2)] leading-relaxed">
                       {a.biography}
                     </p>
-                    <div className="text-[12.5px] text-[var(--ink-muted)] flex flex-wrap gap-x-4 gap-y-1">
+                    <div className="text-[14px] text-[var(--ink-muted)] flex flex-wrap gap-x-4 gap-y-1">
                       <span>Experience: {a.teachingExperience}</span>
                       <span>Qualifications: {a.educationalQualifications}</span>
                       <span>Certifications: {a.musicCertifications}</span>
@@ -163,21 +163,21 @@ export function RecruitmentAdminSection({
           onRetry={onRetry}
           label="approved faculty"
         >
-          <div className="divide-y divide-[var(--line)] rounded-2xl bg-[var(--surface)] border border-[var(--line)]">
+          <div className="divide-y divide-[var(--line)] card">
             {teachers.length === 0 ? (
-              <div className="p-12 text-center text-[14px] text-[var(--ink-muted)]">
+              <div className="p-12 text-center text-[15.5px] text-[var(--ink-muted)]">
                 No approved faculty members yet.
               </div>
             ) : (
               teachers.map((t) => (
                 <div
                   key={t.id}
-                  className="p-5 flex flex-wrap items-center justify-between gap-4 text-[13.5px]"
+                  className="p-5 flex flex-wrap items-center justify-between gap-4 text-[15px]"
                 >
                   <div>
                     <div className="font-medium text-[var(--ink)]">{t.fullName}</div>
-                    <div className="text-[12.5px] text-[var(--ink-muted)]">
-                      {t.email} · {t.country} · {t.instrumentSpecialisation}
+                    <div className="text-[14px] text-[var(--ink-muted)]">
+                      {t.email}, {t.country}, {t.instrumentSpecialisation}
                     </div>
                   </div>
                   <StatusPill value={t.active ? "active" : "archived"} />
@@ -267,9 +267,9 @@ export function PaymentsAdminSection({
             onRetry={onRetry}
             label="transactions"
           >
-            <div className="overflow-x-auto rounded-2xl bg-[var(--surface)] border border-[var(--line)]">
-              <table className="w-full text-left text-[13px]">
-                <thead className="bg-[var(--canvas)] border-b border-[var(--line)] text-[12px] font-medium text-[var(--ink-muted)]">
+            <div className="overflow-x-auto card">
+              <table className="w-full text-left text-[14.5px]">
+                <thead className="bg-[var(--canvas)] border-b border-[var(--line)] text-[14px] font-medium text-[var(--ink-muted)]">
                   <tr>
                     <th className="py-3.5 px-5">Reference</th>
                     <th className="py-3.5 px-4">Customer</th>
@@ -291,10 +291,10 @@ export function PaymentsAdminSection({
                   ) : (
                     filteredPayments.map((p) => (
                       <tr key={p.id} className="hover:bg-[var(--canvas)]/60">
-                        <td className="py-4 px-5 font-data text-[12px]">{p.reference}</td>
+                        <td className="py-4 px-5 font-data text-[14px]">{p.reference}</td>
                         <td className="py-4 px-4">
                           <div className="font-medium text-[var(--ink)]">{p.customerName}</div>
-                          <div className="text-[12px] text-[var(--ink-muted)]">
+                          <div className="text-[14px] text-[var(--ink-muted)]">
                             {p.customerEmail}
                           </div>
                         </td>
@@ -321,20 +321,20 @@ export function PaymentsAdminSection({
           onRetry={onRetry}
           label="email log"
         >
-          <div className="divide-y divide-[var(--line)] rounded-2xl bg-[var(--surface)] border border-[var(--line)]">
+          <div className="divide-y divide-[var(--line)] card">
             {emails.length === 0 ? (
-              <div className="p-12 text-center text-[13.5px] text-[var(--ink-muted)]">
+              <div className="p-12 text-center text-[15px] text-[var(--ink-muted)]">
                 No automated emails triggered yet.
               </div>
             ) : (
               emails.map((e) => (
                 <div
                   key={e.id}
-                  className="p-4 px-5 flex flex-wrap justify-between items-center gap-2 text-[13px]"
+                  className="p-4 px-5 flex flex-wrap justify-between items-center gap-2 text-[14.5px]"
                 >
                   <div>
                     <div className="font-medium text-[var(--ink)]">{e.subject}</div>
-                    <div className="text-[12px] text-[var(--ink-muted)]">To: {e.recipient}</div>
+                    <div className="text-[14px] text-[var(--ink-muted)]">To: {e.recipient}</div>
                   </div>
                   <StatusPill value={e.status} />
                 </div>
@@ -462,9 +462,9 @@ export function GeneralAdminSection({
         >
           <form
             onSubmit={(e) => void saveSettings(e)}
-            className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-6 sm:p-7 space-y-5"
+            className="card p-6 sm:p-7 space-y-5"
           >
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-[13px]">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-[14.5px]">
               {[
                 { key: "tagline", label: "Brand Tagline" },
                 { key: "businessEmail", label: "Official Business Email" },
@@ -497,12 +497,12 @@ export function GeneralAdminSection({
           onRetry={onRetry}
           label="FAQs"
         >
-          <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-6 sm:p-7 space-y-6">
+          <div className="card p-6 sm:p-7 space-y-6">
             <form
               onSubmit={(e) => void addFaq(e)}
               className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
             >
-              <label className="space-y-1.5 text-[12.5px] font-medium text-[var(--ink)]">
+              <label className="space-y-1.5 text-[14px] font-medium text-[var(--ink)]">
                 Category *
                 <input
                   required
@@ -512,7 +512,7 @@ export function GeneralAdminSection({
                   className="conservatory-input"
                 />
               </label>
-              <label className="md:col-span-3 space-y-1.5 text-[12.5px] font-medium text-[var(--ink)]">
+              <label className="md:col-span-3 space-y-1.5 text-[14px] font-medium text-[var(--ink)]">
                 Question *
                 <input
                   required
@@ -522,7 +522,7 @@ export function GeneralAdminSection({
                   className="conservatory-input"
                 />
               </label>
-              <label className="md:col-span-3 space-y-1.5 text-[12.5px] font-medium text-[var(--ink)]">
+              <label className="md:col-span-3 space-y-1.5 text-[14px] font-medium text-[var(--ink)]">
                 Approved Answer *
                 <input
                   required
@@ -539,12 +539,12 @@ export function GeneralAdminSection({
 
             <div className="divide-y divide-[var(--line)]">
               {faqs.length === 0 ? (
-                <p className="py-6 text-center text-[13.5px] text-[var(--ink-muted)]">
+                <p className="py-6 text-center text-[15px] text-[var(--ink-muted)]">
                   No FAQs created yet.
                 </p>
               ) : (
                 faqs.map((f) => (
-                  <div key={f.id} className="py-4 flex justify-between items-start gap-4 text-[13px]">
+                  <div key={f.id} className="py-4 flex justify-between items-start gap-4 text-[14.5px]">
                     <div>
                       <div className="font-medium text-[var(--ink)]">
                         <span className="text-[var(--brass)] font-normal">[{f.category}]</span>{" "}
@@ -589,9 +589,9 @@ export function GeneralAdminSection({
             onRetry={onRetry}
             label="enquiries"
           >
-            <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-6 sm:p-7">
+            <div className="card p-6 sm:p-7">
               {filteredEnquiries.length === 0 ? (
-                <p className="py-6 text-center text-[13.5px] text-[var(--ink-muted)]">
+                <p className="py-6 text-center text-[15px] text-[var(--ink-muted)]">
                   {enquirySearch ? "No enquiries match your search." : "No website enquiries yet."}
                 </p>
               ) : (
@@ -599,7 +599,7 @@ export function GeneralAdminSection({
                   {filteredEnquiries.map((eqItem) => (
                     <div
                       key={eqItem.id}
-                      className="py-4 first:pt-0 last:pb-0 flex flex-wrap justify-between gap-4 text-[13px]"
+                      className="py-4 first:pt-0 last:pb-0 flex flex-wrap justify-between gap-4 text-[14.5px]"
                     >
                       <div>
                         <div className="font-medium text-[var(--ink)]">
@@ -629,7 +629,7 @@ export function GeneralAdminSection({
                             );
                           }
                         }}
-                        className="self-start btn-secondary !min-h-9 !py-1.5 !px-3.5 !text-[12.5px]"
+                        className="self-start btn-secondary !min-h-9 !py-1.5 !px-3.5 !text-[14px]"
                       >
                         {eqItem.status === "replied" ? "Replied ✓" : "Mark replied"}
                       </button>

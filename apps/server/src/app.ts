@@ -1,9 +1,7 @@
-import { existsSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
 import { cors } from "@elysiajs/cors";
 import { openapi } from "@elysiajs/openapi";
-import { and, asc, desc, eq, ne } from "drizzle-orm";
-import { Elysia, t } from "elysia";
+import { and, asc, desc, eq, gt, ne, or } from "drizzle-orm";
+import { Elysia, t, type ElysiaAdapter } from "elysia";
 import {
   answerFromKnowledgeBase,
   formatMoney,
@@ -16,18 +14,19 @@ import {
   type PaymentProvider,
 } from "@shared-soundz/core";
 import {
-  createDatabase,
   emailLogs,
   enquiries,
   faqs,
+  hashPassword,
   lessonSessions,
   orders,
+  passwordMatches,
   payments,
   paymentWebhookEvents,
   products,
   programmes,
   registrations,
-  seedDatabase,
+  sessions,
   siteSettings,
   teacherApplications,
   teachers,
@@ -35,9 +34,12 @@ import {
   type SharedSoundzDb,
 } from "@shared-soundz/db";
 import {
+  confirmEmailVerification,
+  createEmailVerification,
   createSession,
   deleteSession,
   getSessionUser,
+  ownsRecord,
   SESSION_COOKIE_NAME,
 } from "./services/auth.ts";
 import {
@@ -49,15 +51,27 @@ import {
 } from "./services/bachs.ts";
 import { getAdminNotificationEmail, sendAndLogEmail } from "./services/email.ts";
 import {
+  findLesson,
+  findOverlap,
+  formatLessonTime,
+  moveLesson,
+  parseNewStart,
+} from "./services/lesson-moves.ts";
+import { findTeacherClash, lessonTimesError, sameTimes } from "./services/lesson-times.ts";
+import {
   ensureSessionsForRegistration,
+  isValidTimeZone,
+  programmeSchedule,
   syncGoogleMeetSessionDuration,
 } from "./services/meet.ts";
 import {
   BachsApiError,
   createPaymentService,
+  PaymentsUnavailableError,
   type BachsRuntimeConfig,
 } from "./services/payments.ts";
-import { getUploadRoot, saveUploadedFile } from "./services/uploads.ts";
+import { createRateLimiter, resolveClientIp } from "./services/rate-limit.ts";
+import { saveUploadedFile, type FileStore } from "./services/uploads.ts";
 
 function parseJsonArray(raw: string): string[] {
   try {
@@ -103,17 +117,109 @@ async function getSettingsMap(db: SharedSoundzDb): Promise<Record<string, string
   return map;
 }
 
-export interface CreateAppOptions {
-  dbPath?: string;
-  serveWebDist?: boolean;
-  bachs?: BachsRuntimeConfig;
+/** Where a host keeps the site's records and uploads. */
+export interface Backend {
+  db: SharedSoundzDb;
+  files: FileStore;
+  /** A copy of the records to download, or null when there is nothing to copy. */
+  backup(): Promise<{ data: Uint8Array | string; extension: "db" | "sql" } | null>;
 }
 
-export async function createApp(options: CreateAppOptions = {}) {
-  const { db, path: dbFilePath } = createDatabase(options.dbPath);
-  await seedDatabase(db);
-  const uploadRoot = getUploadRoot();
-  const paymentService = createPaymentService(options.bachs);
+export interface AppOptions {
+  /** Turns off demo accounts and test payments, and marks session cookies Secure. */
+  production?: boolean;
+  bachs?: BachsRuntimeConfig;
+  /** How Elysia talks to the host. Only needed outside Bun. */
+  adapter?: ElysiaAdapter;
+}
+
+/** The API. It must not touch Bun or the disk, because it also runs on Cloudflare. */
+export function buildApp({ db, files, backup }: Backend, options: AppOptions = {}) {
+  const production = options.production ?? false;
+  const paymentService = createPaymentService({
+    allowSandbox: !production || process.env.ALLOW_SANDBOX_PAYMENTS === "true",
+    ...options.bachs,
+  });
+  const loginLimiter = createRateLimiter(db, { name: "login", max: 8, windowMs: 15 * 60_000 });
+  const verificationEmailLimiter = createRateLimiter(db, { name: "verify-email", max: 3, windowMs: 15 * 60_000 });
+  const trustProxy = 
+    process.env.TRUST_PROXY === "true" || Boolean(process.env.K_SERVICE || process.env.VERCEL);
+  const sessionCookie = (token: string) => ({
+    value: token,
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: production,
+    path: "/",
+    maxAge: 14 * 86400,
+  });
+
+  const appUrl = (process.env.APP_URL ?? "http://localhost:5173").replace(/\/+$/, "");
+
+  const openMoveRequests = () =>
+    db
+      .select({ registrationId: lessonSessions.registrationId })
+      .from(lessonSessions)
+      .innerJoin(registrations, eq(registrations.id, lessonSessions.registrationId))
+      .where(
+        and(ne(lessonSessions.requestedStart, ""), ne(registrations.enrolmentStatus, "cancelled")),
+      );
+
+  const findEnrolment = async (id: string) => {
+    const [row] = await db
+      .select({ reg: registrations, prog: programmes })
+      .from(registrations)
+      .leftJoin(programmes, eq(programmes.id, registrations.programmeId))
+      .where(eq(registrations.id, id))
+      .limit(1);
+    return row ? { reg: row.reg, prog: row.prog ?? undefined } : undefined;
+  };
+
+  /** Books the term at the agreed times, unless the teacher is taken or it was already booked. */
+  const approveLessonTimes = async (
+    reg: typeof registrations.$inferSelect,
+    prog: typeof programmes.$inferSelect | undefined,
+    teacher: typeof teachers.$inferSelect,
+    times: { days: string; time: string },
+  ): Promise<{ error: string } | { lessons: Array<typeof lessonSessions.$inferSelect> }> => {
+    const agreed = {
+      ...reg,
+      preferredDays: times.days,
+      preferredTime: times.time,
+      assignedTeacherId: teacher.id,
+      scheduleStatus: "approved",
+    };
+    const clash = await findTeacherClash(db, agreed, prog, teacher.id);
+    if (clash) return { error: clashMessage(teacher.fullName, clash) };
+    const claimed = await db
+      .update(registrations)
+      .set({
+        preferredDays: agreed.preferredDays,
+        preferredTime: agreed.preferredTime,
+        assignedTeacherId: teacher.id,
+        scheduleStatus: "approved",
+        proposedDays: "",
+        proposedTime: "",
+        scheduleNote: "",
+        updatedAt: new Date().toISOString(),
+      })
+      .where(and(eq(registrations.id, reg.id), ne(registrations.scheduleStatus, "approved")))
+      .returning({ id: registrations.id });
+    if (claimed.length === 0) return { error: "These lesson times are already approved." };
+    return { lessons: await ensureSessionsForRegistration(db, agreed, prog) };
+  };
+
+  const clashMessage = (teacherName: string, clash: { studentName: string; start: string }) =>
+    `${teacherName} already teaches ${clash.studentName} at that time (${new Date(clash.start).toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Africa/Lagos" })}, Lagos time).`;
+
+  const sendVerificationEmail = async (user: { id: string; name: string; email: string }) => {
+    const token = await createEmailVerification(db, user.id);
+    return sendAndLogEmail(db, {
+      recipient: user.email,
+      subject: "Confirm your email — Shared Soundz Musical Consult",
+      body: `Hello ${user.name},\n\nConfirm your email address to see lessons and orders placed with it. Open this link in the browser where you are signed in (it expires in 24 hours):\n\n${appUrl}/account?verify=${token}\n\nIf you did not create this account, ignore this email.\n\nShared Soundz Musical Consult`,
+      kind: "email_verification",
+    });
+  };
 
   const resolveUser = async (cookieVal: unknown) => {
     const token = typeof cookieVal === "string" ? cookieVal : undefined;
@@ -254,26 +360,17 @@ export async function createApp(options: CreateAppOptions = {}) {
         .limit(1);
       const reg = regRows[0];
 
-      if (reg) {
-        const progRows = await db
-          .select()
-          .from(programmes)
-          .where(eq(programmes.id, reg.programmeId))
-          .limit(1);
-        await ensureSessionsForRegistration(db, reg, progRows[0]);
-      }
-
       await sendAndLogEmail(db, {
         recipient: payment.customerEmail,
-        subject: `Enrolment Confirmed — Shared Soundz Musical Consult (${payment.reference})`,
-        body: `Hello ${payment.customerName},\n\nYour online music lesson registration and payment of ${formattedAmount} have been confirmed!\n\nTransaction Reference: ${payment.reference}\nInstrument: ${reg?.instrument ?? ""}\nProgramme: ${reg?.tier ?? ""}\nPreferred Schedule: ${reg?.preferredDays ?? ""} (${reg?.preferredTime ?? ""}, ${reg?.timezone ?? ""})\n\nOur Academy Coordinator will send your live lesson link and teacher introduction within 24 hours.\n\nWarm regards,\nShared Soundz Musical Consult — Enriching lives with soundz`,
+        subject: `Payment Received — Shared Soundz Musical Consult (${payment.reference})`,
+        body: `Hello ${payment.customerName},\n\nYour online music lesson registration and payment of ${formattedAmount} have been received.\n\nTransaction Reference: ${payment.reference}\nInstrument: ${reg?.instrument ?? ""}\nProgramme: ${reg?.tier ?? ""}\nLesson times you asked for: ${reg?.preferredDays ?? ""} (${reg?.preferredTime ?? ""}, ${reg?.timezone ?? ""})\n\nWe are now matching you with a teacher who is free at those times. We will email you once they are confirmed, or suggest other times if they are not possible.\n\nYou can follow this at ${appUrl}/account by signing in, or creating an account, with this email address.\n\nWarm regards,\nShared Soundz Musical Consult — Enriching lives with soundz`,
         kind: "registration_confirmed",
       });
 
       await sendAndLogEmail(db, {
         recipient: adminEmail,
         subject: `New Paid Student Registration: ${payment.customerName} (${payment.reference})`,
-        body: `A new student enrolment has been paid and confirmed.\n\nStudent: ${payment.customerName} (${payment.customerEmail})\nInstrument: ${reg?.instrument ?? ""} — ${reg?.tier ?? ""}\nAmount: ${formattedAmount}\nReference: ${payment.reference}\nCountry / Timezone: ${reg?.country ?? ""} / ${reg?.timezone ?? ""}`,
+        body: `A new student enrolment has been paid. Approve the lesson times, or suggest others, at ${appUrl}/admin under Online Academy, Enrolments.\n\nStudent: ${payment.customerName} (${payment.customerEmail})\nInstrument: ${reg?.instrument ?? ""} — ${reg?.tier ?? ""}\nAmount: ${formattedAmount}\nReference: ${payment.reference}\nLesson times requested: ${reg?.preferredDays ?? ""} at ${reg?.preferredTime ?? ""}\nCountry / Timezone: ${reg?.country ?? ""} / ${reg?.timezone ?? ""}`,
         kind: "admin_new_registration",
       });
     } else if (payment.kind === "order") {
@@ -340,7 +437,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     return { alreadyVerified: false };
   };
 
-  const app = new Elysia({ name: "shared-soundz-api" })
+  const app = new Elysia({ name: "shared-soundz-api", ...(options.adapter && { adapter: options.adapter }) })
     .use(
       cors({
         origin: true,
@@ -367,11 +464,12 @@ export async function createApp(options: CreateAppOptions = {}) {
     }))
 
     // Serve uploaded files (product images; CVs are admin-only via dedicated route)
-    .get("/uploads/products/:filename", async ({ params, status }) => {
-      const safe = basename(params.filename);
-      const fullPath = join(uploadRoot, "products", safe);
-      if (!existsSync(fullPath)) return status(404, { error: "File not found" });
-      return Bun.file(fullPath);
+    .get("/uploads/products/:filename", async ({ params, set, status }) => {
+      const file = await files.read("products", params.filename);
+      if (!file) return status(404, { error: "File not found" });
+      // Names are unique to each upload, so a copy never goes stale
+      set.headers["cache-control"] = "public, max-age=31536000, immutable";
+      return file;
     })
 
     // -------------------------------------------------------------------------
@@ -395,9 +493,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         }
 
         const id = `usr_${crypto.randomUUID().slice(0, 12)}`;
-        const passwordHash = await Bun.password.hash(body.password, {
-          algorithm: "argon2id",
-        });
+        const passwordHash = await hashPassword(body.password);
         const now = new Date().toISOString();
         await db.insert(users).values({
           id,
@@ -412,13 +508,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         });
 
         const session = await createSession(db, id);
-        cookie[SESSION_COOKIE_NAME]?.set({
-          value: session.token,
-          httpOnly: true,
-          sameSite: "lax",
-          path: "/",
-          maxAge: 14 * 86400,
-        });
+        cookie[SESSION_COOKIE_NAME]?.set(sessionCookie(session.token));
 
         return {
           user: {
@@ -429,6 +519,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             phone: body.phone?.trim() ?? "",
             country: body.country?.trim() ?? "",
             timezone: body.timezone?.trim() || "Africa/Lagos",
+            emailVerified: false,
           },
         };
       },
@@ -445,8 +536,23 @@ export async function createApp(options: CreateAppOptions = {}) {
     )
     .post(
       "/api/auth/login",
-      async ({ body, cookie, status }) => {
+      async ({ body, cookie, status, request, server, set }) => {
         const email = body.email.trim().toLowerCase();
+        const clientIp = resolveClientIp(
+          request.headers.get("x-forwarded-for"),
+          server?.requestIP(request)?.address,
+          trustProxy,
+        );
+        const limitKey = `${clientIp}|${email}`;
+        // Counted before the slow hash check so parallel guesses cannot slip past the limit
+        const retryAfter = await loginLimiter.take(limitKey);
+        if (retryAfter > 0) {
+          set.headers["retry-after"] = String(retryAfter);
+          return status(429, {
+            error: `Too many sign-in attempts. Try again in ${Math.ceil(retryAfter / 60)} minute(s).`,
+          });
+        }
+
         const rows = await db
           .select()
           .from(users)
@@ -457,19 +563,14 @@ export async function createApp(options: CreateAppOptions = {}) {
           return status(401, { error: "Invalid email or password." });
         }
 
-        const valid = await Bun.password.verify(body.password, user.passwordHash);
+        const valid = await passwordMatches(body.password, user.passwordHash);
         if (!valid) {
           return status(401, { error: "Invalid email or password." });
         }
+        await loginLimiter.reset(limitKey);
 
         const session = await createSession(db, user.id);
-        cookie[SESSION_COOKIE_NAME]?.set({
-          value: session.token,
-          httpOnly: true,
-          sameSite: "lax",
-          path: "/",
-          maxAge: 14 * 86400,
-        });
+        cookie[SESSION_COOKIE_NAME]?.set(sessionCookie(session.token));
 
         return {
           user: {
@@ -480,6 +581,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             phone: user.phone,
             country: user.country,
             timezone: user.timezone,
+            emailVerified: user.emailVerified,
           },
         };
       },
@@ -489,6 +591,75 @@ export async function createApp(options: CreateAppOptions = {}) {
           password: t.String({ minLength: 1 }),
         }),
       },
+    )
+    .post(
+      "/api/auth/change-password",
+      async ({ body, cookie, status }) => {
+        const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+        if (!user) return status(401, { error: "Please sign in first." });
+        const limitKey = `change-password|${user.id}`;
+        if ((await loginLimiter.take(limitKey)) > 0) {
+          return status(429, { error: "Too many attempts. Please try again later." });
+        }
+
+        const [row] = await db
+          .select({ passwordHash: users.passwordHash })
+          .from(users)
+          .where(eq(users.id, user.id))
+          .limit(1);
+        if (!row || !(await passwordMatches(body.currentPassword, row.passwordHash))) {
+          return status(400, { error: "Your current password is incorrect." });
+        }
+        await loginLimiter.reset(limitKey);
+
+        await db
+          .update(users)
+          .set({
+            passwordHash: await hashPassword(body.newPassword),
+          })
+          .where(eq(users.id, user.id));
+        // Sign out every other device, then keep this one signed in
+        await db.delete(sessions).where(eq(sessions.userId, user.id));
+        const session = await createSession(db, user.id);
+        cookie[SESSION_COOKIE_NAME]?.set(sessionCookie(session.token));
+        return { ok: true };
+      },
+      {
+        body: t.Object({
+          currentPassword: t.String({ minLength: 1, maxLength: 128 }),
+          newPassword: t.String({ minLength: 12, maxLength: 128 }),
+        }),
+      },
+    )
+    .post("/api/auth/send-verification", async ({ cookie, status }) => {
+      const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+      if (!user) return status(401, { error: "Please sign in first." });
+      if (user.emailVerified) return { ok: true };
+      if ((await verificationEmailLimiter.take(user.id)) > 0) {
+        return status(429, { error: "Please wait a few minutes before requesting another email." });
+      }
+      const sent = await sendVerificationEmail(user);
+      if (production && sent.status !== "sent") {
+        return status(503, {
+          error: "We could not send the email right now. Please contact us for help.",
+        });
+      }
+      return { ok: true };
+    })
+    .post(
+      "/api/auth/verify-email",
+      async ({ body, cookie, status }) => {
+        const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+        if (!user) return status(401, { error: "Sign in first, then open the link again." });
+        if (user.emailVerified) return { ok: true };
+        if (!(await confirmEmailVerification(db, user.id, body.token))) {
+          return status(400, {
+            error: "This link has expired or belongs to a different account.",
+          });
+        }
+        return { ok: true };
+      },
+      { body: t.Object({ token: t.String({ minLength: 10, maxLength: 200 }) }) },
     )
     .post("/api/auth/logout", async ({ cookie }) => {
       const token =
@@ -564,6 +735,9 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!prog || !prog.active) {
           return status(404, { error: "Selected programme is not available." });
         }
+        if (!isValidTimeZone(body.timezone.trim())) {
+          return status(400, { error: "Please choose a valid time zone." });
+        }
 
         const currentUser = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
         const currency: Currency = body.currency === "USD" ? "USD" : "NGN";
@@ -573,7 +747,6 @@ export async function createApp(options: CreateAppOptions = {}) {
         const id = `reg_${crypto.randomUUID().slice(0, 12)}`;
         const reference = generatePaymentReference("ACAD");
         const now = new Date().toISOString();
-        const appUrl = (process.env.APP_URL ?? "http://localhost:5173").replace(/\/+$/, "");
 
         let paymentInit;
         try {
@@ -591,6 +764,9 @@ export async function createApp(options: CreateAppOptions = {}) {
             },
           });
         } catch (err) {
+          if (err instanceof PaymentsUnavailableError) {
+            return status(503, { error: err.message });
+          }
           if (err instanceof BachsApiError) {
             return status(err.retryable ? 503 : 502, {
               error:
@@ -749,7 +925,6 @@ export async function createApp(options: CreateAppOptions = {}) {
         const id = `ord_${crypto.randomUUID().slice(0, 12)}`;
         const reference = generatePaymentReference("STOR");
         const now = new Date().toISOString();
-        const appUrl = (process.env.APP_URL ?? "http://localhost:5173").replace(/\/+$/, "");
 
         let paymentInit;
         try {
@@ -767,6 +942,9 @@ export async function createApp(options: CreateAppOptions = {}) {
             },
           });
         } catch (err) {
+          if (err instanceof PaymentsUnavailableError) {
+            return status(503, { error: err.message });
+          }
           if (err instanceof BachsApiError) {
             return status(err.retryable ? 503 : 502, {
               error:
@@ -891,6 +1069,9 @@ export async function createApp(options: CreateAppOptions = {}) {
             sandboxOutcome: body.sandboxOutcome,
           });
         } catch (err) {
+          if (err instanceof PaymentsUnavailableError) {
+            return status(503, { error: err.message });
+          }
           if (err instanceof BachsApiError) {
             return status(err.retryable ? 503 : 502, {
               ok: false,
@@ -1141,7 +1322,7 @@ export async function createApp(options: CreateAppOptions = {}) {
 
         let uploaded: { relativeUrl: string; filename: string };
         try {
-          uploaded = await saveUploadedFile(body.cv, "cv");
+          uploaded = await saveUploadedFile(files, body.cv, "cv");
         } catch (err) {
           return status(400, {
             error: err instanceof Error ? err.message : "Invalid CV file.",
@@ -1314,12 +1495,20 @@ export async function createApp(options: CreateAppOptions = {}) {
         db
           .select()
           .from(registrations)
-          .where(eq(registrations.email, user.email))
+          .where(
+            user.emailVerified
+              ? or(eq(registrations.userId, user.id), eq(registrations.email, user.email))
+              : eq(registrations.userId, user.id),
+          )
           .orderBy(desc(registrations.createdAt)),
         db
           .select()
           .from(orders)
-          .where(eq(orders.email, user.email))
+          .where(
+            user.emailVerified
+              ? or(eq(orders.userId, user.id), eq(orders.email, user.email))
+              : eq(orders.userId, user.id),
+          )
           .orderBy(desc(orders.createdAt)),
         db.select().from(programmes),
         db.select().from(teachers),
@@ -1333,15 +1522,14 @@ export async function createApp(options: CreateAppOptions = {}) {
           const prog = progById.get(reg.programmeId);
           const teacher = reg.assignedTeacherId
             ? teacherById.get(reg.assignedTeacherId)
-            : allTeachers.find((tr) =>
-                tr.instrumentSpecialisation.toLowerCase().includes(reg.instrument.toLowerCase()),
-              );
+            : undefined;
           const sessionList = await ensureSessionsForRegistration(db, reg, prog);
           const first = sessionList[0];
-          const last = sessionList[sessionList.length - 1];
+          const termEnd = sessionList.map((l) => l.scheduledEnd).sort().at(-1);
 
+          const { adminNotes: _adminNotes, ...studentReg } = reg;
           return {
-            ...reg,
+            ...studentReg,
             programmeTitle: prog?.title ?? `Online ${reg.instrument} — ${reg.tier}`,
             programmeDuration: prog?.duration ?? "12 Weeks (1 Term)",
             lessonFrequency: prog?.lessonFrequency ?? "2 sessions per week (45 mins each)",
@@ -1354,8 +1542,8 @@ export async function createApp(options: CreateAppOptions = {}) {
                 }
               : null,
             termStart: first?.scheduledStart ?? reg.createdAt,
-            termEnd: last?.scheduledEnd ?? reg.createdAt,
-            allottedMinutes: first?.allottedMinutes ?? 45,
+            termEnd: termEnd ?? reg.createdAt,
+            allottedMinutes: first?.allottedMinutes ?? programmeSchedule(prog).allottedMinutes,
             sessions: sessionList,
           };
         }),
@@ -1370,6 +1558,147 @@ export async function createApp(options: CreateAppOptions = {}) {
         })),
       };
     })
+
+    // Student accepts suggested lesson times, or asks for different ones
+    .post(
+      "/api/account/registrations/:id/lesson-times",
+      async ({ params, body, cookie, status }) => {
+        const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+        if (!user) return status(401, { error: "Please sign in first." });
+        const found = await findEnrolment(params.id);
+        if (!found || !ownsRecord(user, found.reg)) {
+          return status(404, { error: "Enrolment not found." });
+        }
+        const { reg, prog } = found;
+        if (reg.paymentStatus !== "paid" || reg.enrolmentStatus === "cancelled") {
+          return status(409, { error: "Lesson times are agreed once the enrolment is paid." });
+        }
+        if (reg.scheduleStatus === "approved") {
+          return status(409, { error: "Your lesson times are already confirmed." });
+        }
+        const times = { days: body.days.trim(), time: body.time.trim() };
+        const notifyAdmin = (subject: string, line: string) =>
+          sendAndLogEmail(db, {
+            recipient: getAdminNotificationEmail(),
+            subject: `${subject}: ${reg.fullName} (${reg.reference})`,
+            body: `${line}\n\nTimes: ${times.days} at ${times.time} (${reg.timezone})\n\n${appUrl}/admin`,
+            kind: "admin_lesson_times_reply",
+          });
+
+        if (body.action === "accept") {
+          const [teacher] = await db
+            .select()
+            .from(teachers)
+            .where(eq(teachers.id, reg.assignedTeacherId ?? ""))
+            .limit(1);
+          if (
+            reg.scheduleStatus !== "proposed" ||
+            !teacher?.active ||
+            !sameTimes(times, { days: reg.proposedDays, time: reg.proposedTime })
+          ) {
+            return status(409, { error: "This suggestion has changed. Reload the page to see it." });
+          }
+          const result = await approveLessonTimes(reg, prog, teacher, times);
+          if ("error" in result) {
+            return status(409, {
+              error: "Those times have just been taken. Please choose other times.",
+            });
+          }
+          await notifyAdmin("Lesson times accepted", "The student accepted your suggested times.");
+          return { ok: true, scheduleStatus: "approved" };
+        }
+
+        const error = lessonTimesError(times, prog);
+        if (error) return status(400, { error });
+        const updated = await db
+          .update(registrations)
+          .set({
+            preferredDays: times.days,
+            preferredTime: times.time,
+            proposedDays: "",
+            proposedTime: "",
+            scheduleNote: "",
+            scheduleStatus: "requested",
+            updatedAt: new Date().toISOString(),
+          })
+          .where(and(eq(registrations.id, reg.id), ne(registrations.scheduleStatus, "approved")))
+          .returning({ id: registrations.id });
+        if (updated.length === 0) {
+          return status(409, { error: "Your lesson times are already confirmed." });
+        }
+        await notifyAdmin("New lesson times requested", "The student asked for different times.");
+        return { ok: true, scheduleStatus: "requested" };
+      },
+      {
+        body: t.Object({
+          action: t.Union([t.Literal("accept"), t.Literal("request")]),
+          days: t.String({ maxLength: 120 }),
+          time: t.String({ maxLength: 120 }),
+        }),
+      },
+    )
+
+    // Student asks to move one lesson, or withdraws that request with an empty start
+    .post(
+      "/api/account/sessions/:id/move-request",
+      async ({ params, body, cookie, status }) => {
+        const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+        if (!user) return status(401, { error: "Please sign in first." });
+        const found = await findLesson(db, params.id);
+        if (!found || !ownsRecord(user, found.reg)) {
+          return status(404, { error: "Lesson not found." });
+        }
+        const { lesson, reg } = found;
+        const now = new Date().toISOString();
+        const note = (body.note ?? "").trim();
+        if (body.start === "") {
+          await db
+            .update(lessonSessions)
+            .set({ requestedStart: "", moveNote: "", updatedAt: now })
+            .where(eq(lessonSessions.id, lesson.id));
+          return { ok: true, requestedStart: "" };
+        }
+        if (
+          reg.enrolmentStatus === "cancelled" ||
+          lesson.studentMarkedDone ||
+          lesson.scheduledStart <= now
+        ) {
+          return status(409, {
+            error: "This lesson has already started. Contact us if you need to change it.",
+          });
+        }
+        const start = parseNewStart(body.start);
+        if (!start) return status(400, { error: "Choose a day and time that is still to come." });
+        if (start === lesson.scheduledStart) {
+          return status(400, { error: "That is when the lesson already is." });
+        }
+        const overlap = await findOverlap(db, lesson, reg, start);
+        if (overlap) {
+          return status(409, {
+            error: overlap.sameStudent
+              ? "You already have a lesson then. Choose another time."
+              : "Your teacher is busy then. Choose another time.",
+          });
+        }
+        await db
+          .update(lessonSessions)
+          .set({ requestedStart: start, moveNote: note, updatedAt: now })
+          .where(eq(lessonSessions.id, lesson.id));
+        await sendAndLogEmail(db, {
+          recipient: getAdminNotificationEmail(),
+          subject: `Lesson move requested: ${reg.fullName} (${reg.reference})`,
+          body: `${reg.fullName} asks to move lesson ${lesson.sessionNumber}.\n\nFrom: ${formatLessonTime(lesson.scheduledStart, "Africa/Lagos")}\nTo: ${formatLessonTime(start, "Africa/Lagos")}\n${note ? `Message: ${note}\n` : ""}\nApprove or decline it at ${appUrl}/admin under Online Academy, Enrolments.`,
+          kind: "admin_lesson_move_request",
+        });
+        return { ok: true, requestedStart: start };
+      },
+      {
+        body: t.Object({
+          start: t.String({ maxLength: 40 }),
+          note: t.Optional(t.String({ maxLength: 500 })),
+        }),
+      },
+    )
 
     // Student ticks or unticks a class session as completed on their timeline
     .patch(
@@ -1392,7 +1721,7 @@ export async function createApp(options: CreateAppOptions = {}) {
           .where(eq(registrations.id, session.registrationId))
           .limit(1);
         const reg = regRows[0];
-        if (!reg || (reg.email !== user.email && user.role !== "admin")) {
+        if (!reg || (!ownsRecord(user, reg) && user.role !== "admin")) {
           return status(403, { error: "You can only update your own lesson timeline." });
         }
 
@@ -1403,6 +1732,7 @@ export async function createApp(options: CreateAppOptions = {}) {
           .set({
             studentMarkedDone: done,
             studentMarkedAt: done ? now : null,
+            ...(done ? { requestedStart: "", moveNote: "" } : {}),
             updatedAt: now,
           })
           .where(eq(lessonSessions.id, session.id));
@@ -1440,8 +1770,11 @@ export async function createApp(options: CreateAppOptions = {}) {
         .where(eq(registrations.id, session.registrationId))
         .limit(1);
       const reg = regRows[0];
-      if (!reg || (reg.email !== user.email && user.role !== "admin")) {
+      if (!reg || (!ownsRecord(user, reg) && user.role !== "admin")) {
         return status(403, { error: "Access denied for this lesson room." });
+      }
+      if (!session.meetUrl) {
+        return status(409, { error: "Your lesson link has not been added yet." });
       }
 
       const now = new Date().toISOString();
@@ -1485,7 +1818,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         .where(eq(registrations.id, session.registrationId))
         .limit(1);
       const reg = regRows[0];
-      if (!reg || (reg.email !== user.email && user.role !== "admin")) {
+      if (!reg || (!ownsRecord(user, reg) && user.role !== "admin")) {
         return status(403, { error: "Access denied for this lesson session." });
       }
 
@@ -1533,6 +1866,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             allProducts,
             allTeachers,
             allEmails,
+            moveRequests,
           ] = await Promise.all([
             db.select().from(registrations).orderBy(desc(registrations.createdAt)),
             db.select().from(orders).orderBy(desc(orders.createdAt)),
@@ -1545,6 +1879,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             db.select().from(products),
             db.select().from(teachers),
             db.select().from(emailLogs).orderBy(desc(emailLogs.createdAt)).limit(25),
+            openMoveRequests(),
           ]);
 
           const paidPayments = allPayments.filter((p) => p.status === "paid");
@@ -1560,6 +1895,13 @@ export async function createApp(options: CreateAppOptions = {}) {
               totalRegistrations: allRegs.length,
               confirmedEnrolments: allRegs.filter((r) => r.paymentStatus === "paid").length,
               unpaidRegistrations: allRegs.filter((r) => r.paymentStatus !== "paid").length,
+              lessonMovesToApprove: moveRequests.length,
+              lessonTimesToApprove: allRegs.filter(
+                (r) =>
+                  r.paymentStatus === "paid" &&
+                  r.scheduleStatus === "requested" &&
+                  r.enrolmentStatus !== "cancelled",
+              ).length,
               totalOrders: allOrders.length,
               paidOrders: allOrders.filter((o) => o.paymentStatus === "paid").length,
               lowStockProducts: allProducts.filter((p) => p.stock <= 3).length,
@@ -1730,12 +2072,252 @@ export async function createApp(options: CreateAppOptions = {}) {
             .select()
             .from(registrations)
             .orderBy(desc(registrations.createdAt));
-          return { registrations: rows };
+          const linked = await db
+            .select({
+              registrationId: lessonSessions.registrationId,
+              meetUrl: lessonSessions.meetUrl,
+            })
+            .from(lessonSessions)
+            .where(ne(lessonSessions.meetUrl, ""))
+            .orderBy(asc(lessonSessions.sessionNumber));
+          // Later sessions win, so this shows the link used for upcoming lessons
+          const asked = await openMoveRequests();
+          const linkByReg = new Map(linked.map((l) => [l.registrationId, l.meetUrl]));
+          return {
+            registrations: rows.map((r) => ({
+              ...r,
+              lessonLink: linkByReg.get(r.id) ?? "",
+              moveRequests: asked.filter((l) => l.registrationId === r.id).length,
+            })),
+          };
         })
+        .put(
+          "/registrations/:id/lesson-link",
+          async ({ params, body, status }) => {
+            const url = body.url.trim();
+            if (url && !(URL.canParse(url) && new URL(url).protocol === "https:")) {
+              return status(400, { error: "Enter a full link starting with https://" });
+            }
+            const [reg] = await db
+              .select()
+              .from(registrations)
+              .where(eq(registrations.id, params.id))
+              .limit(1);
+            if (!reg) return status(404, { error: "Enrolment not found." });
+            const [prog] = await db
+              .select()
+              .from(programmes)
+              .where(eq(programmes.id, reg.programmeId))
+              .limit(1);
+            const scheduled = await ensureSessionsForRegistration(db, reg, prog);
+            if (scheduled.length === 0) {
+              return status(409, {
+                error: "Approve the lesson times first, then add the link.",
+              });
+            }
+            const now = new Date().toISOString();
+            const updated = await db
+              .update(lessonSessions)
+              .set({
+                meetUrl: url,
+                meetSpaceName: "",
+                meetProviderMode: url ? "manual" : "unassigned",
+                updatedAt: now,
+              })
+              .where(
+                and(eq(lessonSessions.registrationId, reg.id), gt(lessonSessions.scheduledEnd, now)),
+              )
+              .returning({ id: lessonSessions.id });
+            if (updated.length === 0) {
+              return status(409, { error: "This term has no upcoming lessons." });
+            }
+            return { ok: true, updatedLessons: updated.length };
+          },
+          { body: t.Object({ url: t.String({ maxLength: 500 }) }) },
+        )
+        .get("/registrations/:id/lessons", async ({ params }) => ({
+          lessons: await db
+            .select()
+            .from(lessonSessions)
+            .where(eq(lessonSessions.registrationId, params.id))
+            .orderBy(asc(lessonSessions.scheduledStart)),
+        }))
+        // Move one lesson, or decline the student's request to move it
+        .post(
+          "/sessions/:id/move",
+          async ({ params, body, status }) => {
+            const found = await findLesson(db, params.id);
+            if (!found) return status(404, { error: "Lesson not found." });
+            const { lesson, reg, teacher } = found;
+            const note = (body.note ?? "").trim();
+            const signOff = `${note ? `\n${note}\n` : ""}\nSee your timetable at ${appUrl}/account.\n\nShared Soundz Musical Consult`;
+
+            if (body.action !== "move" && body.start !== lesson.requestedStart) {
+              return status(409, {
+                error: "The student has changed this request. Reload the page to see it.",
+              });
+            }
+            if (body.action === "decline") {
+              await db
+                .update(lessonSessions)
+                .set({ requestedStart: "", moveNote: "", updatedAt: new Date().toISOString() })
+                .where(eq(lessonSessions.id, lesson.id));
+              const email = await sendAndLogEmail(db, {
+                recipient: reg.email,
+                subject: `We could not move lesson ${lesson.sessionNumber} (${reg.reference})`,
+                body: `Hello ${reg.fullName},\n\nWe could not move lesson ${lesson.sessionNumber}. It is still on ${formatLessonTime(lesson.scheduledStart, reg.timezone)}.\n${signOff}`,
+                kind: "lesson_move_declined",
+              });
+              return { ok: true, emailed: email.status === "sent" };
+            }
+
+            if (reg.enrolmentStatus === "cancelled" || lesson.studentMarkedDone) {
+              return status(409, { error: "This lesson is finished or cancelled." });
+            }
+            const start = parseNewStart(body.start);
+            if (!start) return status(400, { error: "Choose a day and time that is still to come." });
+            if (start === lesson.scheduledStart) {
+              return status(400, { error: "That is when the lesson already is." });
+            }
+            const overlap = await findOverlap(db, lesson, reg, start);
+            if (overlap) {
+              return status(409, {
+                error: overlap.sameStudent
+                  ? `${reg.fullName} already has a lesson then.`
+                  : `${teacher?.fullName ?? "The teacher"} already teaches ${overlap.studentName} then.`,
+              });
+            }
+            if (!(await moveLesson(db, lesson, start))) {
+              return status(409, { error: "This lesson has just changed. Reload the page." });
+            }
+            const email = await sendAndLogEmail(db, {
+              recipient: reg.email,
+              subject: `Lesson ${lesson.sessionNumber} has moved (${reg.reference})`,
+              body: `Hello ${reg.fullName},\n\nLesson ${lesson.sessionNumber} has moved.\n\nOld time: ${formatLessonTime(lesson.scheduledStart, reg.timezone)}\nNew time: ${formatLessonTime(start, reg.timezone)}\n${signOff}`,
+              kind: "lesson_moved",
+            });
+            return { ok: true, emailed: email.status === "sent" };
+          },
+          {
+            body: t.Object({
+              action: t.Union([t.Literal("move"), t.Literal("accept"), t.Literal("decline")]),
+              start: t.String({ minLength: 1, maxLength: 40 }),
+              note: t.Optional(t.String({ maxLength: 500 })),
+            }),
+          },
+        )
+        // Approve the student's lesson times with a teacher, or suggest others
+        .post(
+          "/registrations/:id/lesson-times",
+          async ({ params, body, status }) => {
+            const found = await findEnrolment(params.id);
+            if (!found) return status(404, { error: "Enrolment not found." });
+            const { reg, prog } = found;
+            if (reg.paymentStatus !== "paid" || reg.enrolmentStatus === "cancelled") {
+              return status(409, { error: "Lesson times are agreed once the enrolment is paid." });
+            }
+            if (reg.scheduleStatus === "approved") {
+              return status(409, { error: "These lesson times are already approved." });
+            }
+            const [teacher] = await db
+              .select()
+              .from(teachers)
+              .where(eq(teachers.id, body.teacherId))
+              .limit(1);
+            if (!teacher?.active) return status(400, { error: "Choose a teacher for these lessons." });
+            const times = { days: body.days.trim(), time: body.time.trim() };
+
+            if (body.action === "approve") {
+              const agreeable =
+                sameTimes(times, { days: reg.preferredDays, time: reg.preferredTime }) ||
+                (reg.scheduleStatus === "proposed" &&
+                  sameTimes(times, { days: reg.proposedDays, time: reg.proposedTime }));
+              if (!agreeable) {
+                return status(409, {
+                  error: "The student has changed their times. Reload the page to see them.",
+                });
+              }
+              const result = await approveLessonTimes(reg, prog, teacher, times);
+              if ("error" in result) return status(409, { error: result.error });
+              const first = result.lessons[0];
+              const firstLesson = first
+                ? new Date(first.scheduledStart).toLocaleDateString("en-GB", {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                    timeZone: isValidTimeZone(reg.timezone) ? reg.timezone : "Africa/Lagos",
+                  })
+                : "";
+              const email = await sendAndLogEmail(db, {
+                recipient: reg.email,
+                subject: `Your lesson times are confirmed (${reg.reference})`,
+                body: `Hello ${reg.fullName},\n\nYour lessons are booked.\n\nTimes: ${times.days} at ${times.time} (${reg.timezone})\nTeacher: ${teacher.fullName}\nFirst lesson: ${firstLesson}\n\nSee your full timetable at ${appUrl}/account. Your lesson link will appear there before class. If you have no account yet, create one with this email address.\n\nShared Soundz Musical Consult`,
+                kind: "lesson_times_approved",
+              });
+              return { ok: true, scheduleStatus: "approved", emailed: email.status === "sent" };
+            }
+
+            const error = lessonTimesError(times, prog);
+            if (error) return status(400, { error });
+            const clash = await findTeacherClash(
+              db,
+              { ...reg, preferredDays: times.days, preferredTime: times.time },
+              prog,
+              teacher.id,
+            );
+            if (clash) return status(409, { error: clashMessage(teacher.fullName, clash) });
+            const note = (body.note ?? "").trim();
+            const updated = await db
+              .update(registrations)
+              .set({
+                proposedDays: times.days,
+                proposedTime: times.time,
+                scheduleNote: note,
+                assignedTeacherId: teacher.id,
+                scheduleStatus: "proposed",
+                updatedAt: new Date().toISOString(),
+              })
+              .where(and(eq(registrations.id, reg.id), ne(registrations.scheduleStatus, "approved")))
+              .returning({ id: registrations.id });
+            if (updated.length === 0) {
+              return status(409, { error: "These lesson times are already approved." });
+            }
+            const email = await sendAndLogEmail(db, {
+              recipient: reg.email,
+              subject: `Can you do these lesson times? (${reg.reference})`,
+              body: `Hello ${reg.fullName},\n\nNo teacher is free at the times you asked for (${reg.preferredDays} at ${reg.preferredTime}). We suggest:\n\n${times.days} at ${times.time} (${reg.timezone})\nTeacher: ${teacher.fullName}\n${note ? `\n${note}\n` : ""}\nAccept these times, or choose others, at ${appUrl}/account. If you have no account yet, create one with this email address and confirm it.\n\nShared Soundz Musical Consult`,
+              kind: "lesson_times_proposed",
+            });
+            return { ok: true, scheduleStatus: "proposed", emailed: email.status === "sent" };
+          },
+          {
+            body: t.Object({
+              action: t.Union([t.Literal("approve"), t.Literal("propose")]),
+              teacherId: t.String({ maxLength: 80 }),
+              days: t.String({ maxLength: 120 }),
+              time: t.String({ maxLength: 120 }),
+              note: t.Optional(t.String({ maxLength: 500 })),
+            }),
+          },
+        )
         .patch(
           "/registrations/:id",
-          async ({ params, body }) => {
+          async ({ params, body, status }) => {
             const now = new Date().toISOString();
+            if (body.assignedTeacherId) {
+              const found = await findEnrolment(params.id);
+              const [teacher] = await db
+                .select()
+                .from(teachers)
+                .where(eq(teachers.id, body.assignedTeacherId))
+                .limit(1);
+              if (!found || !teacher) return status(404, { error: "Enrolment or teacher not found." });
+              const clash =
+                found.reg.scheduleStatus === "approved"
+                  ? await findTeacherClash(db, found.reg, found.prog, teacher.id)
+                  : null;
+              if (clash) return status(409, { error: clashMessage(teacher.fullName, clash) });
+            }
             await db
               .update(registrations)
               .set({
@@ -1769,7 +2351,7 @@ export async function createApp(options: CreateAppOptions = {}) {
           "/uploads/image",
           async ({ body, status }) => {
             try {
-              const saved = await saveUploadedFile(body.image, "product");
+              const saved = await saveUploadedFile(files, body.image, "product");
               return { url: saved.relativeUrl, filename: saved.filename };
             } catch (err) {
               return status(400, {
@@ -1922,14 +2504,11 @@ export async function createApp(options: CreateAppOptions = {}) {
           const application = rows[0];
           if (!application) return status(404, { error: "Application not found." });
 
-          const safeFile = basename(application.cvUrl);
-          const diskPath = join(uploadRoot, "cvs", safeFile);
-          if (!existsSync(diskPath)) {
-            return status(404, { error: "CV file not found on disk." });
-          }
+          const cv = await files.read("cvs", application.cvUrl);
+          if (!cv) return status(404, { error: "This CV file is no longer stored." });
 
           set.headers["content-disposition"] = `attachment; filename="${application.cvFilename}"`;
-          return Bun.file(diskPath);
+          return cv;
         })
         .patch(
           "/applications/:id",
@@ -2132,47 +2711,17 @@ export async function createApp(options: CreateAppOptions = {}) {
             .limit(100);
           return { emails: rows };
         })
-        .get("/backup", ({ status, set }) => {
-          if (dbFilePath === ":memory:" || !existsSync(dbFilePath)) {
-            return status(404, { error: "Database file backup is unavailable in memory mode." });
-          }
-          const stamp = new Date().toISOString().slice(0, 10);
-          set.headers["content-disposition"] = `attachment; filename="shared-soundz-backup-${stamp}.db"`;
-          return Bun.file(dbFilePath);
+        .get("/backup", async ({ status, set }) => {
+          const copy = await backup();
+          if (!copy) return status(404, { error: "There is no stored database to back up." });
+          const name = `shared-soundz-backup-${new Date().toISOString().slice(0, 10)}.${copy.extension}`;
+          set.headers["content-disposition"] = `attachment; filename="${name}"`;
+          set.headers["content-type"] = "application/octet-stream";
+          return new Response(copy.data);
         }),
     );
-
-  // Serve built React frontend in production (same-origin)
-  if (options.serveWebDist) {
-    const webDistCandidates = [
-      process.env.WEB_DIST_DIR ? resolve(process.env.WEB_DIST_DIR) : null,
-      resolve(process.cwd(), "apps/web/dist"),
-      resolve(dirname(process.execPath), "apps/web/dist"),
-      resolve(import.meta.dir, "../../web/dist"),
-    ].filter((dir): dir is string => Boolean(dir));
-    const webDist = webDistCandidates.find((dir) => existsSync(dir));
-    if (webDist) {
-      const serveStaticOrSpa = ({ path }: { path: string }) => {
-        if (path.startsWith("/api/") || path.startsWith("/uploads/")) {
-          return new Response("Not Found", { status: 404 });
-        }
-        const relPath = path === "/" ? "index.html" : path.replace(/^\/+/, "");
-        const candidate = resolve(webDist, relPath);
-        if (
-          candidate.startsWith(webDist) &&
-          existsSync(candidate) &&
-          statSync(candidate).isFile()
-        ) {
-          return Bun.file(candidate);
-        }
-        return Bun.file(join(webDist, "index.html"));
-      };
-      app.get("/", serveStaticOrSpa);
-      app.get("/*", serveStaticOrSpa);
-    }
-  }
 
   return app;
 }
 
-export type SharedSoundzApp = Awaited<ReturnType<typeof createApp>>;
+export type SharedSoundzApp = ReturnType<typeof buildApp>;

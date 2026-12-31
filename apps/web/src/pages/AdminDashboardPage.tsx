@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { formatMoney, type Currency } from "@shared-soundz/core";
+import { ChangePasswordCard } from "@/components/ChangePasswordCard.tsx";
 import { AppLink, BrandMark, useFocusTrap } from "@/components/StudioPrimitives.tsx";
 import { apiFetch, type FaqDto, type ProductDto } from "@/lib/api.ts";
 import { useApp } from "@/lib/context.tsx";
@@ -113,6 +114,8 @@ export function AdminDashboardPage() {
           totalRegistrations: number;
           confirmedEnrolments: number;
           unpaidRegistrations: number;
+          lessonTimesToApprove: number;
+          lessonMovesToApprove: number;
           totalOrders: number;
           paidOrders: number;
           lowStockProducts: number;
@@ -211,9 +214,9 @@ export function AdminDashboardPage() {
   if (authLoading) {
     return (
       <main id="main-content" className="min-h-svh bg-[var(--canvas)] flex items-center justify-center p-4">
-        <div className="flex items-center gap-3 text-[14px] font-medium text-[var(--ink-muted)]">
+        <div className="flex items-center gap-3 text-[15.5px] font-medium text-[var(--ink-muted)]">
           <BrandMark size={30} />
-          <span>Opening Conservatory Administration…</span>
+          <span>Opening admin…</span>
         </div>
       </main>
     );
@@ -229,7 +232,6 @@ export function AdminDashboardPage() {
           <BrandMark size={30} />
           <span className="font-editorial text-[20px] text-[var(--ink)]">Shared Soundz</span>
         </AppLink>
-        <p className="text-[13px] font-medium text-[var(--brass)]">Restricted Workspace</p>
         <h1 className="font-editorial text-[42px] leading-[1.06] text-[var(--ink)]">
           Administrator sign-in required.
         </h1>
@@ -259,7 +261,7 @@ export function AdminDashboardPage() {
     badge?: number;
   }> = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
-    { id: "academy", label: "Online Academy", icon: GraduationCap, badge: metrics?.unpaidRegistrations },
+    { id: "academy", label: "Online Academy", icon: GraduationCap, badge: metrics && metrics.lessonTimesToApprove + metrics.lessonMovesToApprove },
     { id: "store", label: "Music Store", icon: ShoppingBag, badge: metrics?.lowStockProducts },
     { id: "recruitment", label: "Recruitment", icon: Users, badge: metrics?.pendingApplications },
     { id: "payments", label: "Payments & Emails", icon: CreditCard },
@@ -275,7 +277,7 @@ export function AdminDashboardPage() {
     <div className="min-h-svh bg-[var(--canvas)] text-[var(--ink)] flex">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-full focus:bg-[var(--stage)] focus:px-4 focus:py-2.5 focus:text-[13px] focus:font-medium focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-full focus:bg-[var(--stage)] focus:px-4 focus:py-2.5 focus:text-[14.5px] focus:font-medium focus:text-white"
       >
         Skip to main content
       </a>
@@ -283,19 +285,19 @@ export function AdminDashboardPage() {
       {/* Desktop Sidebar */}
       <aside
         aria-label="Administration sections"
-        className={`hidden lg:flex flex-col shrink-0 bg-[var(--surface)] border-r border-[var(--line)] sticky top-0 h-dvh transition-[width] duration-200 ${
+        className={`hidden lg:flex flex-col shrink-0 tone-ink bg-[var(--stage)] border-r border-[var(--line-dark)] sticky top-0 h-dvh transition-[width] duration-200 ${
           sidebarCollapsed ? "w-[72px]" : "w-[252px]"
         }`}
       >
         <div
-          className={`h-16 px-4 border-b border-[var(--line)] flex items-center ${
+          className={`h-16 px-4 border-b border-[var(--line-dark)] flex items-center ${
             sidebarCollapsed ? "justify-center" : "justify-between gap-2"
           }`}
         >
           {!sidebarCollapsed && (
             <AppLink to="/" className="inline-flex items-center gap-2.5 min-w-0">
-              <BrandMark size={26} />
-              <span className="font-editorial text-[19px] text-[var(--ink)] truncate">
+              <BrandMark size={26} inverted />
+              <span className="font-editorial text-[19px] text-white truncate">
                 Shared Soundz
               </span>
             </AppLink>
@@ -305,7 +307,7 @@ export function AdminDashboardPage() {
             onClick={toggleDesktopSidebar}
             aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             title={sidebarCollapsed ? "Expand sidebar (⌘B)" : "Collapse sidebar (⌘B)"}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[var(--line)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+            className="grid h-9 w-9 shrink-0 place-items-center text-white rounded-lg border border-[var(--line-dark)] hover:bg-white/10 cursor-pointer"
           >
             {sidebarCollapsed ? (
               <PanelLeftOpen className="h-4 w-4" />
@@ -332,12 +334,12 @@ export function AdminDashboardPage() {
                 }
                 title={sidebarCollapsed ? item.label : undefined}
                 onClick={() => selectTab(item.id)}
-                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-medium transition-colors cursor-pointer ${
+                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-medium transition-colors cursor-pointer ${
                   sidebarCollapsed ? "justify-center" : "justify-between"
                 } ${
                   active
-                    ? "bg-[var(--stage)] text-white"
-                    : "text-[var(--ink-2)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+                    ? "bg-[var(--pear)] text-[var(--ink)]"
+                    : "text-[var(--ink-on-dark)] hover:bg-white/10"
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
@@ -346,10 +348,10 @@ export function AdminDashboardPage() {
                 </span>
                 {!sidebarCollapsed && badgeCount > 0 && (
                   <span
-                    className={`font-data text-[11px] rounded-full px-2 py-0.5 ${
+                    className={`font-data text-[13px] rounded-full px-2 py-0.5 ${
                       active
-                        ? "bg-white/20 text-[var(--champagne)]"
-                        : "bg-[var(--brass-soft)] text-[var(--brass)]"
+                        ? "bg-[var(--ink)] text-white"
+                        : "bg-[var(--coral)] text-[var(--ink)]"
                     }`}
                   >
                     {badgeCount}
@@ -360,10 +362,10 @@ export function AdminDashboardPage() {
           })}
         </nav>
 
-        <div className="p-3 border-t border-[var(--line)] space-y-1.5">
+        <div className="p-3 border-t border-[var(--line-dark)] space-y-1.5">
           <AppLink
             to="/"
-            className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-[var(--ink-2)] hover:bg-[var(--surface-subtle)] ${
+            className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[15px] font-medium text-[var(--ink-on-dark)] hover:bg-white/10 ${
               sidebarCollapsed ? "justify-center" : ""
             }`}
           >
@@ -373,7 +375,7 @@ export function AdminDashboardPage() {
           <button
             type="button"
             onClick={() => void logout()}
-            className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-[var(--ink-2)] hover:bg-[var(--surface-subtle)] cursor-pointer ${
+            className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-[15px] font-medium text-[var(--ink-on-dark)] hover:bg-white/10 cursor-pointer ${
               sidebarCollapsed ? "justify-center" : ""
             }`}
           >
@@ -405,18 +407,18 @@ export function AdminDashboardPage() {
               exit={reduced ? { opacity: 0 } : { x: "-100%" }}
               transition={{ duration: 0.24, ease: EASE_DRAWER }}
               onClick={(e) => e.stopPropagation()}
-              className="w-[min(300px,84vw)] h-dvh bg-[var(--surface)] border-r border-[var(--line)] flex flex-col focus:outline-none"
+              className="w-[min(300px,84vw)] h-dvh tone-ink bg-[var(--stage)] text-white flex flex-col focus:outline-none"
             >
-              <div className="h-16 px-4 border-b border-[var(--line)] flex items-center justify-between">
+              <div className="h-16 px-4 border-b border-[var(--line-dark)] flex items-center justify-between">
                 <div className="inline-flex items-center gap-2.5">
-                  <BrandMark size={26} />
+                  <BrandMark size={26} inverted />
                   <span className="font-editorial text-[19px]">Admin</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setMobileNavOpen(false)}
                   aria-label="Close navigation"
-                  className="grid h-9 w-9 place-items-center rounded-full border border-[var(--line)] cursor-pointer"
+                  className="grid h-9 w-9 place-items-center rounded-full border border-[var(--line-dark)] cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -430,10 +432,10 @@ export function AdminDashboardPage() {
                       key={item.id}
                       type="button"
                       onClick={() => selectTab(item.id)}
-                      className={`w-full flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-[14px] font-medium cursor-pointer ${
+                      className={`w-full flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-[15.5px] font-medium cursor-pointer ${
                         active
-                          ? "bg-[var(--stage)] text-white"
-                          : "text-[var(--ink-2)] hover:bg-[var(--surface-subtle)]"
+                          ? "bg-[var(--pear)] text-[var(--ink)]"
+                          : "text-[var(--ink-on-dark)] hover:bg-white/10"
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
@@ -441,7 +443,7 @@ export function AdminDashboardPage() {
                         {item.label}
                       </span>
                       {item.badge && item.badge > 0 ? (
-                        <span className="font-data text-[11px]">{item.badge}</span>
+                        <span className="font-data text-[13px]">{item.badge}</span>
                       ) : null}
                     </button>
                   );
@@ -454,7 +456,7 @@ export function AdminDashboardPage() {
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 h-16 px-4 sm:px-6 lg:px-8 bg-[var(--canvas)]/96 border-b border-[var(--line)] flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 h-16 px-4 sm:px-6 lg:px-8 bg-[var(--pear)] flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -464,21 +466,18 @@ export function AdminDashboardPage() {
             >
               <Menu className="h-4 w-4" />
             </button>
-            <div className="text-[13.5px] font-medium text-[var(--ink-muted)] truncate">
-              Administration <span aria-hidden="true">/</span>{" "}
-              <span className="text-[var(--ink)]">{TAB_LABELS[tab]}</span>
-            </div>
+            <div className="text-[18px] font-semibold truncate">{TAB_LABELS[tab]}</div>
           </div>
 
           <div className="flex items-center gap-2">
             <a
               href="/api/admin/backup"
-              className="btn-secondary !min-h-9 !py-1.5 !px-3.5 !text-[12.5px]"
+              className="btn-secondary !min-h-9 !py-1.5 !px-3.5 !text-[14px]"
             >
               <DatabaseBackup className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Backup DB</span>
             </a>
-            <AppLink to="/" className="btn-secondary !min-h-9 !py-1.5 !px-3.5 !text-[12.5px]">
+            <AppLink to="/" className="btn-secondary !min-h-9 !py-1.5 !px-3.5 !text-[14px]">
               Live Site
               <ArrowUpRight className="h-3.5 w-3.5" />
             </AppLink>
@@ -489,7 +488,6 @@ export function AdminDashboardPage() {
           {tab === "overview" && (
             <div className="space-y-8">
               <div className="space-y-1">
-                <p className="text-[13px] font-medium text-[var(--brass)]">Conservatory Operations</p>
                 <h1 className="font-editorial text-[34px] leading-none text-[var(--ink)]">
                   Overview
                 </h1>
@@ -503,41 +501,42 @@ export function AdminDashboardPage() {
               >
                 {metrics && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-5 space-y-1">
-                      <div className="text-[12.5px] text-[var(--ink-muted)]">Verified Revenue (NGN)</div>
-                      <div className="font-data text-[24px] font-medium text-[var(--ink)]">
+                    <div className="paper tone-pear px-7 py-9 space-y-2">
+                      <div className="text-[16px] font-semibold">Money received</div>
+                      <div className="font-data text-[clamp(2rem,2.6vw,2.75rem)] font-extrabold leading-none tracking-tight">
                         {formatMoney(metrics.revenueNgn, "NGN")}
                       </div>
-                      <div className="font-data text-[12px] text-[var(--ink-muted)]">
-                        + {formatMoney(metrics.revenueUsd, "USD")} USD
+                      <div className="text-[15px]">
+                        and {formatMoney(metrics.revenueUsd, "USD")}
                       </div>
                     </div>
-                    <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-5 space-y-1">
-                      <div className="text-[12.5px] text-[var(--ink-muted)]">Confirmed Enrolments</div>
-                      <div className="font-data text-[24px] font-medium text-[var(--ink)]">
+                    <div className="paper tone-sugar paper--b px-7 py-9 space-y-2">
+                      <div className="text-[16px] font-semibold">Students enrolled</div>
+                      <div className="font-data text-[clamp(2rem,2.6vw,2.75rem)] font-extrabold leading-none tracking-tight">
                         {metrics.confirmedEnrolments}
                       </div>
-                      <div className="text-[12px] text-[var(--ink-muted)]">
+                      <div className="text-[15px]">
+                        {metrics.lessonTimesToApprove} waiting for lesson times,{" "}
+                        {metrics.lessonMovesToApprove} asking to move a lesson,{" "}
                         {metrics.unpaidRegistrations} awaiting payment
                       </div>
                     </div>
-                    <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-5 space-y-1">
-                      <div className="text-[12.5px] text-[var(--ink-muted)]">Paid Store Orders</div>
-                      <div className="font-data text-[24px] font-medium text-[var(--ink)]">
+                    <div className="paper tone-coral px-7 py-9 space-y-2">
+                      <div className="text-[16px] font-semibold">Orders paid</div>
+                      <div className="font-data text-[clamp(2rem,2.6vw,2.75rem)] font-extrabold leading-none tracking-tight">
                         {metrics.paidOrders}
                       </div>
-                      <div className="text-[12px] text-[var(--ink-muted)]">
+                      <div className="text-[15px]">
                         {metrics.lowStockProducts} low-stock items
                       </div>
                     </div>
-                    <div className="rounded-2xl bg-[var(--surface)] border border-[var(--line)] p-5 space-y-1">
-                      <div className="text-[12.5px] text-[var(--ink-muted)]">Active Faculty</div>
-                      <div className="font-data text-[24px] font-medium text-[var(--ink)]">
+                    <div className="paper tone-card paper--b px-7 py-9 space-y-2">
+                      <div className="text-[16px] font-semibold">Teachers</div>
+                      <div className="font-data text-[clamp(2rem,2.6vw,2.75rem)] font-extrabold leading-none tracking-tight">
                         {metrics.approvedTeachers}
                       </div>
-                      <div className="text-[12px] text-[var(--ink-muted)]">
-                        {metrics.pendingApplications} pending applications ·{" "}
-                        {metrics.unreadEnquiries} unread enquiries
+                      <div className="text-[15px]">
+                        {metrics.pendingApplications} applications and {metrics.unreadEnquiries} messages waiting
                       </div>
                     </div>
                   </div>
@@ -565,21 +564,21 @@ export function AdminDashboardPage() {
                     onRetry={() => void registrationsQ.refetch()}
                     label="recent enrolments"
                   >
-                    <div className="divide-y divide-[var(--line)] rounded-2xl bg-[var(--surface)] border border-[var(--line)]">
+                    <div className="divide-y divide-[var(--line)] card">
                       {(registrationsQ.data?.registrations ?? []).slice(0, 6).length === 0 ? (
-                        <div className="p-10 text-center text-[14px] text-[var(--ink-muted)]">
+                        <div className="p-10 text-center text-[15.5px] text-[var(--ink-muted)]">
                           No student enrolments recorded yet.
                         </div>
                       ) : (
                         (registrationsQ.data?.registrations ?? []).slice(0, 6).map((r) => (
                           <div
                             key={r.id}
-                            className="p-4 px-5 flex flex-wrap items-center justify-between gap-3 text-[13.5px]"
+                            className="p-4 px-5 flex flex-wrap items-center justify-between gap-3 text-[15px]"
                           >
                             <div>
                               <div className="font-medium text-[var(--ink)]">{r.fullName}</div>
-                              <div className="text-[12.5px] text-[var(--ink-muted)] capitalize">
-                                {r.instrument} · {r.tier} · {r.email}
+                              <div className="text-[14px] text-[var(--ink-muted)] capitalize">
+                                {r.tier} {r.instrument}, <span className="normal-case">{r.email}</span>
                               </div>
                             </div>
                             <div className="flex items-center gap-3">
@@ -600,21 +599,21 @@ export function AdminDashboardPage() {
                     onRetry={() => void ordersQ.refetch()}
                     label="recent store orders"
                   >
-                    <div className="divide-y divide-[var(--line)] rounded-2xl bg-[var(--surface)] border border-[var(--line)]">
+                    <div className="divide-y divide-[var(--line)] card">
                       {(ordersQ.data?.orders ?? []).slice(0, 6).length === 0 ? (
-                        <div className="p-10 text-center text-[14px] text-[var(--ink-muted)]">
+                        <div className="p-10 text-center text-[15.5px] text-[var(--ink-muted)]">
                           No store orders placed yet.
                         </div>
                       ) : (
                         (ordersQ.data?.orders ?? []).slice(0, 6).map((o) => (
                           <div
                             key={o.id}
-                            className="p-4 px-5 flex flex-wrap items-center justify-between gap-3 text-[13.5px]"
+                            className="p-4 px-5 flex flex-wrap items-center justify-between gap-3 text-[15px]"
                           >
                             <div>
                               <div className="font-medium text-[var(--ink)]">{o.customerName}</div>
-                              <div className="text-[12.5px] text-[var(--ink-muted)]">
-                                {o.reference} · {o.city}, {o.country}
+                              <div className="text-[14px] text-[var(--ink-muted)]">
+                                {o.reference}, {o.city}, {o.country}
                               </div>
                             </div>
                             <div className="flex items-center gap-3">
@@ -686,6 +685,7 @@ export function AdminDashboardPage() {
           )}
 
           {tab === "general" && (
+            <div className="space-y-6">
             <GeneralAdminSection
               settings={settingsQ.data?.settings ?? {}}
               settingsLoading={settingsQ.isLoading}
@@ -699,6 +699,8 @@ export function AdminDashboardPage() {
               onChanged={refreshAll}
               onRetry={refreshAll}
             />
+            <ChangePasswordCard />
+            </div>
           )}
         </main>
       </div>

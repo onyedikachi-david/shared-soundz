@@ -417,9 +417,9 @@ export function Select({
     ],
     // Size styling
     size === "md" && !isGhost && !isDark && "py-[0.625rem] pl-[0.85rem] pr-[0.75rem] text-[0.875rem] leading-[1.45]",
-    size === "sm" && !isGhost && !isDark && "py-1.5 pl-3 pr-2.5 text-[13px] leading-[1.4]",
-    isDark && "h-9 px-3.5 text-[12.5px] font-medium",
-    isGhost && "h-8 px-2.5 text-[12.5px] font-medium",
+    size === "sm" && !isGhost && !isDark && "py-1.5 pl-3 pr-2.5 text-[14.5px] leading-[1.4]",
+    isDark && "h-9 px-3.5 text-[14px] font-medium",
+    isGhost && "h-8 px-2.5 text-[14px] font-medium",
     className,
   );
 
@@ -506,7 +506,7 @@ export function Select({
                         placeholder={searchPlaceholder}
                         aria-label={searchPlaceholder}
                         className={clsx(
-                          "w-full rounded-lg border pl-8 pr-7 py-1.5 text-[13px] outline-none transition-colors",
+                          "w-full rounded-lg border pl-8 pr-7 py-1.5 text-[14.5px] outline-none transition-colors",
                           isDark
                             ? "bg-[var(--stage)] border-white/15 text-white placeholder:text-white/45 focus:border-[var(--champagne)]"
                             : "bg-[var(--canvas)] border-[var(--line)] text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:bg-[var(--surface)]",
@@ -545,7 +545,7 @@ export function Select({
                   {filteredOptions.length === 0 ? (
                     <div
                       className={clsx(
-                        "px-3 py-5 text-center text-[13px]",
+                        "px-3 py-5 text-center text-[14.5px]",
                         isDark ? "text-white/55" : "text-[var(--ink-muted)]",
                       )}
                     >
@@ -571,7 +571,7 @@ export function Select({
                           }}
                           onClick={() => selectOption(opt)}
                           className={clsx(
-                            "w-full flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-[13.5px] leading-snug transition-colors duration-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed",
+                            "w-full flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left text-[15px] leading-snug transition-colors duration-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed",
                             isDark
                               ? [
                                   isSelected

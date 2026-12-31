@@ -10,6 +10,14 @@ export interface BachsRuntimeConfig {
   apiKey?: string;
   webhookSecret?: string;
   fetch?: BachsFetch;
+  /** When false, only a live key can take payments. Defaults to true for local development. */
+  allowSandbox?: boolean;
+}
+
+export class PaymentsUnavailableError extends Error {
+  constructor() {
+    super("Online payment is not available right now. Please contact us to complete your purchase.");
+  }
 }
 
 export interface InitializePaymentInput {
@@ -51,11 +59,17 @@ export function createPaymentService(config: BachsRuntimeConfig = {}) {
 
   const getGateway = (): BachsCheckoutGateway | null => {
     const apiKey = resolveApiKey();
-    if (!apiKey) return null;
-    return createBachsCheckoutGateway({
+    const allowSandbox = config.allowSandbox ?? true;
+    if (!apiKey) {
+      if (!allowSandbox) throw new PaymentsUnavailableError();
+      return null;
+    }
+    const gateway = createBachsCheckoutGateway({
       apiKey,
       fetch: config.fetch,
     });
+    if (!gateway.isLiveKey && !allowSandbox) throw new PaymentsUnavailableError();
+    return gateway;
   };
 
   return {

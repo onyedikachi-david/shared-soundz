@@ -1,419 +1,440 @@
-import { useState } from "react";
-import { ArrowRight, Check, ShoppingBag } from "lucide-react";
+import { useState, type CSSProperties } from "react";
 import { toast } from "sonner";
-import { formatMoney, SHIPPING_ZONES } from "@shared-soundz/core";
-import { LessonRoomShowcase } from "@/components/LessonRoomShowcase.tsx";
-import { usePlayableConservatory } from "@/components/PlayableInstrumentStage.tsx";
+import { CURRENCIES, formatMoney } from "@shared-soundz/core";
+import { LessonWeekPicker } from "@/components/LessonWeekPicker.tsx";
+import { PaperPiano } from "@/components/PaperPiano.tsx";
 import { AppLink, ConservatoryImage } from "@/components/StudioPrimitives.tsx";
+import type { ProductDto } from "@/lib/api.ts";
 import { useApp } from "@/lib/context.tsx";
+import {
+  DAY_NAMES,
+  detectTimezone,
+  fitDays,
+  formatDays,
+  formatHour,
+  LESSON_DAYS,
+  PRIORITY_TIMEZONES,
+  registerLink,
+  scheduleOf,
+  timeInLagos,
+  type LessonSlots,
+} from "@/lib/schedule.ts";
+import "@/styles/home.css";
 
-type OfferingTab = "piano" | "violin" | "store";
+/** Milestones from the 24-lesson curriculum the server schedules. */
+const TERM: Record<string, Array<[lesson: number, topic: string]>> = {
+  piano: [
+    [1, "Posture and finding your way round the keys"],
+    [5, "C and G major scales"],
+    [7, "Your first piece, hands together"],
+    [14, "Syncopation, dotted rhythms and groove"],
+    [18, "Playing melodies back by ear"],
+    [24, "Your end-of-term recital"],
+  ],
+  violin: [
+    [1, "Holding the violin and balancing the bow"],
+    [5, "G and D major scales"],
+    [7, "Your first folk melody"],
+    [14, "Playing loud and soft, on purpose"],
+    [19, "Tuning and intervals by ear"],
+    [24, "Your end-of-term showcase"],
+  ],
+};
+
+/** Wording the site first shipped with. Anything else in admin settings is the owner's own. */
+const ORIGINAL_HEADLINE = "Master piano & violin from anywhere in the world.";
+const ORIGINAL_SUBHEADLINE = "Live 1-on-1 conservatory-grade online lessons";
+
+const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const cityOf = (tz: string) => (tz.split("/").at(-1) ?? tz).replace(/_/g, " ");
 
 export function HomePage() {
-  const { currency, bootstrap, bootstrapLoading, bootstrapError, refetchBootstrap, addToCart } =
-    useApp();
-  const [activeTab, setActiveTab] = useState<OfferingTab>("piano");
-  const { stage, transport } = usePlayableConservatory();
-
+  const { bootstrap, navigate } = useApp();
   const settings = bootstrap?.settings ?? {};
+  const [slots, setSlots] = useState<LessonSlots>({ days: [2, 4], hour: 18 });
+  const [instrument, setInstrument] = useState("piano");
+  const [tier, setTier] = useState("beginner");
+
   const programmes = bootstrap?.programmes ?? [];
-  const products = bootstrap?.products ?? [];
-  const shippingZones = bootstrap?.shippingZones ?? SHIPPING_ZONES;
+  const forInstrument = programmes.filter((p) => p.instrument === instrument);
+  const programme = forInstrument.find((p) => p.tier === tier) ?? forInstrument[0] ?? programmes[0];
+  const schedule = programme ? scheduleOf(programme) : { sessionsPerWeek: 2, allottedMinutes: 45 };
 
-  const pianoProgrammes = programmes.filter((p) => p.instrument === "piano");
-  const violinProgrammes = programmes.filter((p) => p.instrument === "violin");
-  const featuredProducts = products.slice(0, 3);
-
-  const tabs: Array<{ id: OfferingTab; label: string }> = [
-    { id: "piano", label: "Online Piano" },
-    { id: "violin", label: "Online Violin" },
-    { id: "store", label: "Instrument Store" },
-  ];
-
-  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    e.preventDefault();
-    const nextIdx =
-      e.key === "ArrowRight"
-        ? (idx + 1) % tabs.length
-        : (idx - 1 + tabs.length) % tabs.length;
-    setActiveTab(tabs[nextIdx]!.id);
+  const choose = (nextInstrument: string, nextTier: string) => {
+    setInstrument(nextInstrument);
+    setTier(nextTier);
+    const options = programmes.filter((p) => p.instrument === nextInstrument);
+    const next = options.find((p) => p.tier === nextTier) ?? options[0];
+    if (next) setSlots((s) => ({ ...s, days: fitDays(s.days, scheduleOf(next).sessionsPerWeek) }));
   };
 
+  const startOn = (day: number) => {
+    setSlots((s) => ({
+      hour: s.hour ?? 18,
+      days: fitDays([...s.days.filter((d) => d !== day), day], schedule.sessionsPerWeek),
+    }));
+    navigate("#book");
+  };
+
+  const headline =
+    settings.heroHeadline && settings.heroHeadline !== ORIGINAL_HEADLINE
+      ? settings.heroHeadline
+      : "Piano and violin, with someone listening";
+  const lead =
+    settings.heroSubheadline && !settings.heroSubheadline.startsWith(ORIGINAL_SUBHEADLINE)
+      ? settings.heroSubheadline
+      : "Live one-to-one lessons online, from a music school in Lagos.";
+
   return (
-    <div>
-      {/* 1. Calm Conservatory Hero + Playable Stage */}
-      <section className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-10 pt-10 md:pt-14 pb-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          <div className="lg:col-span-6 space-y-6">
-            <p className="text-[13.5px] font-medium text-[var(--brass)]">
-              Online Piano &amp; Violin Conservatory · Nigeria &amp; Diaspora
-            </p>
-
-            <h1 className="font-editorial text-[clamp(40px,4.8vw,64px)] leading-[1.06] text-[var(--ink)] text-balance">
-              {settings.heroHeadline ||
-                "Disciplined piano and violin tuition, taught live one-on-one."}
-            </h1>
-
-            <p className="text-[16px] leading-[1.65] text-[var(--ink-muted)] max-w-[54ch]">
-              {settings.heroSubheadline ||
-                "Study with vetted faculty across Nigerian (WAT) and international time zones, or order technician-inspected instruments delivered to your door."}
-            </p>
-
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <AppLink to="/academy/register" className="btn-primary">
-                Enrol in Lessons
-                <ArrowRight className="h-4 w-4" />
-              </AppLink>
-              <AppLink to="/store" className="btn-secondary">
-                Explore Instrument Store
-              </AppLink>
-            </div>
-
-            <dl className="pt-4 border-t border-[var(--line)] grid grid-cols-3 gap-4 text-[13px]">
-              <div>
-                <dt className="text-[var(--ink-muted)]">Format</dt>
-                <dd className="font-medium text-[var(--ink)] mt-0.5">Live 1-on-1 Meet</dd>
+    <div className="home">
+      <PaperPiano>
+        {({ play, playing }) => (
+          <div className="wrap stage">
+            <div className="say">
+              <h1>{headline}</h1>
+              <p className="lead">{lead}</p>
+              <div className="acts">
+                <a
+                  className="btn btn--ink"
+                  href="#book"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate("#book");
+                  }}
+                >
+                  Choose your lesson times
+                </a>
+                <button type="button" className="quiet" onClick={play} disabled={playing}>
+                  Hear the tune
+                </button>
               </div>
-              <div>
-                <dt className="text-[var(--ink-muted)]">Currencies</dt>
-                <dd className="font-data text-[var(--ink)] mt-0.5">NGN &amp; USD</dd>
-              </div>
-              <div>
-                <dt className="text-[var(--ink-muted)]">Instruments</dt>
-                <dd className="font-medium text-[var(--ink)] mt-0.5">Technician-vetted</dd>
-              </div>
-            </dl>
-          </div>
-
-          <div className="lg:col-span-6">{stage}</div>
-        </div>
-
-        {/* Transport & Quick Scroll Strip */}
-        <div className="mt-8 border-t border-[var(--line)]">{transport}</div>
-      </section>
-
-      {/* 2. Interactive Live Lesson Studio Preview */}
-      <LessonRoomShowcase />
-
-      {/* 3. Programmes & Instruments Overview */}
-      <section className="py-16 md:py-24 px-4 sm:px-6 lg:px-10 bg-[var(--surface)] border-t border-[var(--line)]">
-        <div className="mx-auto max-w-[1280px] space-y-10">
-          <div className="flex flex-wrap items-end justify-between gap-6">
-            <div className="space-y-2 max-w-xl">
-              <p className="text-[13px] font-medium text-[var(--brass)]">Academy &amp; Store</p>
-              <h2 className="font-editorial text-[clamp(32px,3.8vw,48px)] leading-[1.08] text-[var(--ink)]">
-                Choose your track or equip your practice room.
-              </h2>
             </div>
-
-            <div
-              role="tablist"
-              aria-label="Conservatory offerings"
-              className="inline-flex flex-wrap gap-1.5 rounded-full bg-[var(--surface-subtle)] p-1 border border-[var(--line)]"
-            >
-              {tabs.map((tab, idx) => {
-                const selected = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    id={`home-tab-${tab.id}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    aria-controls={`home-panel-${tab.id}`}
-                    tabIndex={selected ? 0 : -1}
-                    onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`rounded-full px-4 py-2 text-[13.5px] font-medium transition-colors cursor-pointer ${
-                      selected
-                        ? "bg-[var(--stage)] text-[var(--ink-on-dark)]"
-                        : "text-[var(--ink-2)] hover:text-[var(--ink)]"
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {bootstrapError ? (
-            <div className="rounded-xl border border-[var(--line)] bg-[var(--canvas)] p-6 flex flex-wrap items-center justify-between gap-4">
-              <p className="text-[14px] text-[var(--ink-2)]">
-                Could not load programmes and instruments right now.
-              </p>
-              <button type="button" onClick={refetchBootstrap} className="btn-secondary">
-                Try again
-              </button>
-            </div>
-          ) : bootstrapLoading ? (
-            <div className="divide-y divide-[var(--line)] border-y border-[var(--line)] animate-pulse">
-              {[1, 2, 3].map((k) => (
-                <div key={k} className="py-6 flex justify-between gap-6">
-                  <div className="space-y-2 w-1/2">
-                    <div className="h-5 w-48 rounded bg-[var(--surface-subtle)]" />
-                    <div className="h-4 w-72 rounded bg-[var(--surface-subtle)]" />
-                  </div>
-                  <div className="h-9 w-28 rounded-full bg-[var(--surface-subtle)]" />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div
-              id={`home-panel-${activeTab}`}
-              role="tabpanel"
-              aria-labelledby={`home-tab-${activeTab}`}
-            >
-              {activeTab === "piano" && (
-                <ProgrammeLedger
-                  items={pianoProgrammes}
-                  currency={currency}
-                  emptyLabel="Piano programmes are currently being updated."
+            <div className="collage">
+              <i className="mat m1" />
+              <i className="mat m2" />
+              <figure className="tornpic">
+                <ConservatoryImage
+                  src="/images/violin.jpg"
+                  alt="A violin and its bow lying on dark slate"
+                  loading="eager"
+                  decoding="sync"
+                  fetchPriority="high"
+                  width={1344}
+                  height={756}
                 />
-              )}
-              {activeTab === "violin" && (
-                <ProgrammeLedger
-                  items={violinProgrammes}
-                  currency={currency}
-                  emptyLabel="Violin programmes are currently being updated."
-                />
-              )}
-              {activeTab === "store" && (
-                <div className="space-y-6">
-                  {featuredProducts.length === 0 ? (
-                    <p className="py-8 text-[14.5px] text-[var(--ink-muted)]">
-                      Store catalogue is currently being restocked.
-                    </p>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                      {featuredProducts.map((prod) => (
-                        <article
-                          key={prod.id}
-                          className="rounded-2xl border border-[var(--line)] bg-[var(--canvas)] overflow-hidden flex flex-col"
-                        >
-                          <div className="aspect-[16/10] bg-[var(--stage)] overflow-hidden">
-                            <ConservatoryImage
-                              src={prod.images[0] ?? "/images/accessories.jpg"}
-                              alt={prod.name}
-                              width={1344}
-                              height={756}
-                              className="w-full h-full object-cover block"
-                            />
-                          </div>
-                          <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                            <div className="space-y-1.5">
-                              <h3 className="font-editorial text-[21px] leading-snug text-[var(--ink)]">
-                                {prod.name}
-                              </h3>
-                              <p className="text-[13.5px] text-[var(--ink-muted)] line-clamp-2 leading-relaxed">
-                                {prod.description}
-                              </p>
-                            </div>
-                            <div className="flex items-center justify-between gap-3 pt-3 border-t border-[var(--line)]">
-                              <span className="font-data text-[16px] font-medium text-[var(--ink)]">
-                                {formatMoney(
-                                  currency === "USD" ? prod.priceUsd : prod.priceNgn,
-                                  currency,
-                                )}
-                              </span>
-                              <button
-                                type="button"
-                                disabled={prod.stock <= 0}
-                                onClick={() => {
-                                  addToCart(prod, 1);
-                                  toast.success(`Added ${prod.name} to your bag.`);
-                                }}
-                                className="btn-secondary !min-h-9 !px-3.5 !py-1.5 !text-[13px]"
-                              >
-                                <ShoppingBag className="h-3.5 w-3.5" />
-                                {prod.stock > 0 ? "Add to bag" : "Out of stock"}
-                              </button>
-                            </div>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  )}
-                  <div className="pt-2">
-                    <AppLink to="/store" className="btn-secondary">
-                      View full instrument catalogue
-                      <ArrowRight className="h-4 w-4" />
-                    </AppLink>
-                  </div>
-                </div>
-              )}
+              </figure>
             </div>
-          )}
+          </div>
+        )}
+      </PaperPiano>
+
+      <TermSection />
+
+      <section className="book" id="book">
+        <div className="wrap">
+          <h2>Your week, with music in it</h2>
+          <BookingDesk
+            slots={slots}
+            onSlots={setSlots}
+            programmeId={programme?.id ?? ""}
+            onChoose={choose}
+          />
         </div>
       </section>
 
-      {/* 4. Honest Enrolment & Delivery Standards (replaces broken 100% chart & fake CLI) */}
-      <section className="py-16 md:py-24 px-4 sm:px-6 lg:px-10 border-t border-[var(--line)]">
-        <div className="mx-auto max-w-[1280px] grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
-          <div className="lg:col-span-5 space-y-5">
-            <p className="text-[13px] font-medium text-[var(--brass)]">How Enrolment Works</p>
-            <h2 className="font-editorial text-[clamp(30px,3.6vw,44px)] leading-[1.1] text-[var(--ink)]">
-              Clear steps from first enquiry to first lesson.
-            </h2>
-            <ol className="space-y-4 pt-2 text-[14.5px] text-[var(--ink-2)]">
-              {[
-                {
-                  title: "Select instrument and tier",
-                  detail:
-                    "Choose Beginner, Intermediate, or Premium tuition in NGN or USD with full curriculum visibility.",
-                },
-                {
-                  title: "Complete secure online payment",
-                  detail:
-                    "Pay in NGN (cards or bank transfer) or USD (international cards). Enrolments and store orders are confirmed only after payment verification, with an automatic email receipt.",
-                },
-                {
-                  title: "Receive faculty assignment and Google Meet link",
-                  detail:
-                    "Your coordinator matches your time zone and publishes your 12-week timetable inside My Studio.",
-                },
-              ].map((item) => (
-                <li key={item.title} className="flex items-start gap-3">
-                  <span className="mt-1 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
-                    <Check className="h-3 w-3" strokeWidth={2.5} />
-                  </span>
-                  <div>
-                    <div className="font-medium text-[var(--ink)]">{item.title}</div>
-                    <p className="text-[13.5px] text-[var(--ink-muted)] mt-0.5 leading-relaxed">
-                      {item.detail}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </div>
+      <TeachersSection />
 
-          <div className="lg:col-span-7 space-y-4">
-            <p className="text-[13px] font-medium text-[var(--brass)]">
-              Instrument Delivery &amp; Pickup Timelines
-            </p>
-            <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden">
-              <div className="divide-y divide-[var(--line)]">
-                {shippingZones.map((zone) => (
-                  <div
-                    key={zone.id}
-                    className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div className="space-y-0.5">
-                      <div className="font-medium text-[15px] text-[var(--ink)]">{zone.label}</div>
-                      <p className="text-[13px] text-[var(--ink-muted)]">{zone.description}</p>
-                    </div>
-                    <div className="sm:text-right shrink-0">
-                      <div className="font-data text-[13.5px] font-medium text-[var(--accent)]">
-                        {zone.eta}
-                      </div>
-                      <div className="font-data text-[12.5px] text-[var(--ink-muted)]">
-                        {zone.feeNgn === 0
-                          ? "Free"
-                          : formatMoney(
-                              currency === "USD" ? zone.feeUsd : zone.feeNgn,
-                              currency,
-                            )}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+      <section className="room">
+        <figure className="tornpic">
+          <ConservatoryImage
+            src="/images/piano-lessons.jpg"
+            alt="Hands playing a digital piano at home"
+            width={1344}
+            height={756}
+          />
+        </figure>
+        <div className="sheet">
+          <h2>Your front room is the classroom</h2>
+          <p>
+            Lessons run on Google Meet or Zoom. Bring a phone or laptop, and your instrument.
+          </p>
         </div>
       </section>
 
-      {/* 5. Calm Charcoal Closing Call-to-Action */}
-      <section className="px-4 sm:px-6 lg:px-10 pb-16 md:pb-20">
-        <div className="mx-auto max-w-[1280px] rounded-2xl bg-[var(--stage)] text-[var(--ink-on-dark)] p-8 md:p-14 flex flex-wrap items-center justify-between gap-8">
-          <div className="space-y-3 max-w-xl">
-            <p className="text-[13px] font-medium text-[var(--champagne)]">
-              Admissions Open · Nigeria &amp; Global Diaspora
-            </p>
-            <h2 className="font-editorial text-[clamp(30px,3.8vw,46px)] leading-[1.08]">
-              Begin your next term with a dedicated teacher.
-            </h2>
-            <p className="text-[15px] text-[var(--ink-on-dark-muted)] leading-relaxed">
-              Reserve a weekly piano or violin slot, or speak with our faculty about choosing the
-              right instrument for home practice.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <AppLink to="/academy/register" className="btn-on-dark">
-              Register for Lessons
-              <ArrowRight className="h-4 w-4" />
-            </AppLink>
-            <AppLink
-              to="/contact"
-              className="inline-flex items-center justify-center min-h-11 rounded-full border border-white/25 px-5 py-2.5 text-[14px] font-medium text-white hover:bg-white/10 transition-colors"
+      <ShopSection />
+
+      <section className="band start">
+        <div className="wrap">
+          <h2>Pick a day and play</h2>
+        </div>
+        <div className="days">
+          {LESSON_DAYS.map((d, i) => (
+            <button
+              key={d}
+              type="button"
+              className={`daykey t${(i % 4) + 1}`}
+              onClick={() => startOn(d)}
             >
-              Ask Admissions
-            </AppLink>
-          </div>
+              <span>{DAY_NAMES[d]}</span>
+            </button>
+          ))}
         </div>
       </section>
     </div>
   );
 }
 
-function ProgrammeLedger({
-  items,
-  currency,
-  emptyLabel,
+function Choices<T extends string>({
+  legend,
+  hideLegend,
+  name,
+  options,
+  value,
+  onChange,
 }: {
-  items: Array<{
-    id: string;
-    title: string;
-    tier: string;
-    duration: string;
-    lessonFrequency: string;
-    feeNgn: number;
-    feeUsd: number;
-  }>;
-  currency: "NGN" | "USD";
-  emptyLabel: string;
+  legend: string;
+  hideLegend?: boolean;
+  name: string;
+  options: ReadonlyArray<{ value: T; label: string }>;
+  value: T;
+  onChange: (v: T) => void;
 }) {
-  if (items.length === 0) {
-    return <p className="py-8 text-[14.5px] text-[var(--ink-muted)]">{emptyLabel}</p>;
-  }
   return (
-    <div className="space-y-6">
-      <div className="divide-y divide-[var(--line)] border-y border-[var(--line)]">
-        {items.map((p) => (
-          <div
-            key={p.id}
-            className="py-6 flex flex-col md:flex-row md:items-center justify-between gap-4"
-          >
-            <div className="space-y-1">
-              <div className="text-[12.5px] font-medium capitalize text-[var(--brass)]">
-                {p.tier} tier · {p.duration}
-              </div>
-              <h3 className="font-editorial text-[24px] text-[var(--ink)]">{p.title}</h3>
-              <p className="text-[13.5px] text-[var(--ink-muted)]">{p.lessonFrequency}</p>
-            </div>
-            <div className="flex items-center gap-5 shrink-0">
-              <div className="text-left md:text-right">
-                <div className="font-data text-[20px] font-medium text-[var(--ink)]">
-                  {formatMoney(currency === "USD" ? p.feeUsd : p.feeNgn, currency)}
-                </div>
-                <div className="font-data text-[12px] text-[var(--ink-muted)]">per term</div>
-              </div>
-              <AppLink to={`/academy/register?programme=${p.id}`} className="btn-primary">
-                Enrol
-                <ArrowRight className="h-4 w-4" />
-              </AppLink>
-            </div>
-          </div>
+    <fieldset>
+      <legend className={hideLegend ? "sr-only" : undefined}>{legend}</legend>
+      <div className="opts">
+        {options.map((o) => (
+          <span key={o.value} className="opt">
+            <input
+              type="radio"
+              id={`${name}-${o.value}`}
+              name={name}
+              checked={o.value === value}
+              onChange={() => onChange(o.value)}
+            />
+            <label htmlFor={`${name}-${o.value}`}>{o.label}</label>
+          </span>
         ))}
       </div>
-      <div>
-        <AppLink to="/academy" className="btn-secondary">
-          Compare all curricula
-          <ArrowRight className="h-4 w-4" />
+    </fieldset>
+  );
+}
+
+function TermSection() {
+  const [instrument, setInstrument] = useState("piano");
+  return (
+    <section className="band term" id="term">
+      <div className="wrap">
+        <header>
+          <h2>Start with one tune. Finish with a recital.</h2>
+          <Choices
+            legend="Course"
+            hideLegend
+            name="term"
+            options={Object.keys(TERM).map((k) => ({ value: k, label: capitalise(k) }))}
+            value={instrument}
+            onChange={setInstrument}
+          />
+        </header>
+        <ol className="climb">
+          {TERM[instrument]!.map(([lesson, topic], i) => (
+            <li key={lesson} className="sheet" style={{ "--n": i } as CSSProperties}>
+              <b>
+                <small>Lesson</small>
+                {lesson}
+              </b>
+              <p>{topic}</p>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+function BookingDesk({
+  slots,
+  onSlots,
+  programmeId,
+  onChoose,
+}: {
+  slots: LessonSlots;
+  onSlots: (s: LessonSlots) => void;
+  programmeId: string;
+  onChoose: (instrument: string, tier: string) => void;
+}) {
+  const { bootstrap, bootstrapError, refetchBootstrap, currency, setCurrency, user } = useApp();
+  const [pickedZone, setPickedZone] = useState<string | null>(null);
+  const zone = pickedZone ?? (user?.timezone || detectTimezone());
+  const zones = [...new Set([zone, ...PRIORITY_TIMEZONES])];
+
+  const programmes = bootstrap?.programmes ?? [];
+  const programme = programmes.find((p) => p.id === programmeId);
+
+  if (!programme) {
+    return (
+      <div className="desk-empty" role="status">
+        {bootstrapError ? (
+          <>
+            <p>We couldn’t load the courses just now.</p>
+            <button type="button" className="btn" onClick={refetchBootstrap}>
+              Try again
+            </button>
+          </>
+        ) : bootstrap ? (
+          <p>Enrolment is closed at the moment. Please check back soon.</p>
+        ) : (
+          <p>Loading courses…</p>
+        )}
+      </div>
+    );
+  }
+
+  const { sessionsPerWeek, allottedMinutes, totalSessions, weeks } = scheduleOf(programme);
+  const missing = sessionsPerWeek - slots.days.length;
+  const inLagos = timeInLagos(slots, zone);
+  const instruments = [...new Set(programmes.map((p) => p.instrument))];
+  const tiers = programmes.filter((p) => p.instrument === programme.instrument);
+
+  return (
+    <div className="desk">
+      <div className="ctl">
+        <div className="pair">
+          <Choices
+            legend="What do you want to play?"
+            name="instrument"
+            options={instruments.map((i) => ({ value: i, label: capitalise(i) }))}
+            value={programme.instrument}
+            onChange={(i) => onChoose(i, programme.tier)}
+          />
+          <Choices
+            legend="Which course?"
+            name="tier"
+            options={tiers.map((p) => ({ value: p.tier, label: capitalise(p.tier) }))}
+            value={programme.tier}
+            onChange={(t) => onChoose(programme.instrument, t)}
+          />
+        </div>
+        <LessonWeekPicker
+          slots={slots}
+          onChange={onSlots}
+          perWeek={sessionsPerWeek}
+          minutes={allottedMinutes}
+        />
+        <div>
+          <label className="field-label" htmlFor="home-zone">
+            Where will you be playing?
+          </label>
+          <select id="home-zone" value={zone} onChange={(e) => setPickedZone(e.target.value)}>
+            {zones.map((z) => (
+              <option key={z} value={z}>
+                {cityOf(z)}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="sheet slip">
+        <h3 aria-live="polite">
+          {capitalise(programme.tier)} {programme.instrument}
+          {missing > 0
+            ? `. Choose ${missing} more ${missing === 1 ? "day" : "days"}.`
+            : `, ${formatDays(slots.days, "s")} at ${formatHour(slots.hour ?? 18)}.`}
+        </h3>
+        <p className="price">
+          {formatMoney(currency === "USD" ? programme.feeUsd : programme.feeNgn, currency)}
+        </p>
+        <p>
+          for {weeks} weeks: {totalSessions} lessons of {allottedMinutes} minutes
+        </p>
+        <p className="zone">
+          Times are in {cityOf(zone)} time.{inLagos ? ` In Lagos, that is ${inLagos}.` : ""}
+        </p>
+        <Choices
+          legend="Currency"
+          hideLegend
+          name="currency"
+          options={CURRENCIES.map((c) => ({ value: c, label: c === "NGN" ? "Naira" : "Dollars" }))}
+          value={currency}
+          onChange={setCurrency}
+        />
+        <AppLink className="btn btn--ink" to={registerLink(programme.id, slots, zone)}>
+          Enrol in {programme.instrument}
         </AppLink>
       </div>
     </div>
+  );
+}
+
+function TeachersSection() {
+  const { bootstrap } = useApp();
+  const faculty = bootstrap?.faculty ?? [];
+  if (faculty.length === 0) return null;
+  return (
+    <section className="teach" id="teachers">
+      <div className="wrap">
+        <h2>The people on your call</h2>
+        <div className="duo">
+          {faculty.map((t) => (
+            <article key={t.id} className="sheet">
+              <h3>{t.fullName}</h3>
+              <p>{t.instrumentSpecialisation}</p>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Up to three products, one per category, so the row never shows the same photo twice. */
+function pickProducts(products: ProductDto[]): ProductDto[] {
+  const wanted = ["digital-pianos", "acoustic-pianos", "violins"];
+  return wanted.flatMap((c) => products.find((p) => p.category === c) ?? []);
+}
+
+function ShopSection() {
+  const { bootstrap, currency, addToCart } = useApp();
+  const items = pickProducts(bootstrap?.products ?? []);
+  if (items.length === 0) return null;
+  return (
+    <section className="shop" id="shop">
+      <div className="wrap">
+        <header className="shop-head">
+          <h2>Pianos and violins, checked before they ship</h2>
+          <AppLink className="quiet" to="/store">
+            See every instrument
+          </AppLink>
+        </header>
+        <ul className="goods">
+          {items.map((p) => (
+            <li key={p.id}>
+              <figure className="tornpic">
+                <ConservatoryImage
+                  src={p.images[0] ?? "/images/accessories.jpg"}
+                  alt={p.name}
+                  width={1344}
+                  height={756}
+                />
+              </figure>
+              <h3>{p.name}</h3>
+              <p>{formatMoney(currency === "USD" ? p.priceUsd : p.priceNgn, currency)}</p>
+              <button
+                type="button"
+                className="btn"
+                disabled={p.stock <= 0}
+                onClick={() => {
+                  addToCart(p, 1);
+                  toast.success(`Added ${p.name} to your bag.`);
+                }}
+              >
+                {p.stock > 0 ? "Add to bag" : "Out of stock"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
   );
 }

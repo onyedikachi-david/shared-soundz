@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, ChevronDown, Send } from "lucide-react";
+import { useState } from "react";
+import { Send } from "lucide-react";
 import { toast } from "sonner";
 import { BRAND } from "@shared-soundz/core";
+import { PageHero } from "@/components/Paper.tsx";
 import { apiFetch } from "@/lib/api.ts";
 import { useApp } from "@/lib/context.tsx";
 
@@ -9,15 +10,6 @@ export function ContactPage() {
   const { bootstrap, bootstrapLoading } = useApp();
   const settings = bootstrap?.settings ?? {};
   const faqs = bootstrap?.faqs ?? [];
-
-  const [openFaqId, setOpenFaqId] = useState<string | null>(null);
-  const faqInitialisedRef = useRef(false);
-  useEffect(() => {
-    if (faqs.length > 0 && !faqInitialisedRef.current) {
-      faqInitialisedRef.current = true;
-      setOpenFaqId(faqs[0]!.id);
-    }
-  }, [faqs]);
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -29,6 +21,8 @@ export function ContactPage() {
 
   const whatsappRaw = (settings.whatsappNumber ?? BRAND.defaultWhatsApp).replace(/[^0-9]/g, "");
   const whatsappUrl = `https://wa.me/${whatsappRaw}`;
+
+  const mail = settings.businessEmail || BRAND.defaultEmail;
 
   const socialLinks = [
     { label: "Instagram", href: settings.instagramUrl },
@@ -58,67 +52,42 @@ export function ContactPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-10 py-10 md:py-14 space-y-16">
-      <section className="space-y-3 pb-6 border-b border-[var(--line)]">
-        <p className="text-[13.5px] font-medium text-[var(--brass)]">Admissions &amp; Support</p>
-        <h1 className="font-editorial text-[clamp(36px,4.5vw,56px)] leading-[1.08] text-[var(--ink)]">
-          Speak with us
-        </h1>
-        <p className="text-[16px] text-[var(--ink-muted)] max-w-2xl">
-          Questions about online piano or violin lessons, selecting an instrument for home
-          practice, diaspora shipping, or teaching applications.
-        </p>
-      </section>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
-        {/* Left Directory */}
-        <div className="lg:col-span-5 divide-y divide-[var(--line)] border-y border-[var(--line)]">
-          <div className="py-5 space-y-1">
-            <div className="text-[12px] font-medium text-[var(--ink-muted)]">Official Email</div>
-            <a
-              href={`mailto:${settings.businessEmail || BRAND.defaultEmail}`}
-              className="text-[18px] font-medium text-[var(--ink)] hover:text-[var(--accent)] transition-colors inline-flex items-center gap-1.5"
-            >
-              {settings.businessEmail || BRAND.defaultEmail}
-              <ArrowUpRight className="h-4 w-4 text-[var(--accent)]" />
+    <>
+      <PageHero
+        tone="pear"
+        title="Ask us anything"
+        lead="Lessons, choosing an instrument, delivery or teaching with us."
+        actions={
+          <>
+            <a href={whatsappUrl} target="_blank" rel="noreferrer" className="btn-primary">
+              Chat on WhatsApp
             </a>
-          </div>
+            <a href={`mailto:${mail}`} className="textlink break-all">
+              {mail}
+            </a>
+          </>
+        }
+      />
 
-          <div className="py-5 space-y-1">
-            <div className="text-[12px] font-medium text-[var(--ink-muted)]">WhatsApp Direct</div>
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="text-[18px] font-medium text-[var(--ink)] hover:text-[var(--accent)] transition-colors inline-flex items-center gap-1.5"
-            >
+      <div className="wrap-page py-16 md:py-24 grid grid-cols-1 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] gap-12 lg:gap-20 items-start">
+        <div className="space-y-8 text-[18px]">
+          <div>
+            <h2 className="h-block">Call</h2>
+            <a href={`tel:+${whatsappRaw}`} className="textlink">
               {settings.phoneDisplay || settings.whatsappNumber || BRAND.defaultWhatsApp}
-              <ArrowUpRight className="h-4 w-4 text-[var(--accent)]" />
             </a>
           </div>
-
-          <div className="py-5 space-y-1">
-            <div className="text-[12px] font-medium text-[var(--ink-muted)]">
-              Location &amp; Coverage
-            </div>
-            <div className="text-[15.5px] font-medium text-[var(--ink)]">
-              {settings.location || BRAND.defaultLocation}
-            </div>
+          <div>
+            <h2 className="h-block">Find us</h2>
+            <p className="mt-2">{settings.location || BRAND.defaultLocation}</p>
           </div>
-
           {socialLinks.length > 0 && (
-            <div className="py-5 space-y-2">
-              <div className="text-[12px] font-medium text-[var(--ink-muted)]">Social Channels</div>
-              <div className="flex flex-wrap gap-5 text-[14.5px] font-medium">
-                {socialLinks.map((s) => (
-                  <a
-                    key={s.label}
-                    href={s.href}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[var(--ink)] underline underline-offset-4 decoration-[var(--line-strong)] hover:text-[var(--accent)] hover:decoration-[var(--accent)]"
-                  >
-                    {s.label}
+            <div>
+              <h2 className="h-block">Follow</h2>
+              <div className="flex flex-wrap gap-x-6">
+                {socialLinks.map((l) => (
+                  <a key={l.label} href={l.href} target="_blank" rel="noreferrer" className="textlink">
+                    {l.label}
                   </a>
                 ))}
               </div>
@@ -126,12 +95,11 @@ export function ContactPage() {
           )}
         </div>
 
-        {/* Right Enquiry Form (consistent surface treatment with CareersPage) */}
         <form
           onSubmit={(e) => void handleSubmit(e)}
-          className="lg:col-span-7 bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-6 md:p-9 space-y-5"
+          className="card p-6 md:p-10 space-y-5"
         >
-          <h2 className="font-editorial text-[26px] text-[var(--ink)]">Send a message</h2>
+          <h2 className="h-block">Or write to us here</h2>
 
           <input
             type="text"
@@ -144,7 +112,7 @@ export function ContactPage() {
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <label className="space-y-1.5 text-[13px] font-medium text-[var(--ink)]">
+            <label className="space-y-1.5 text-[14.5px] font-medium text-[var(--ink)]">
               Full Name *
               <input
                 required
@@ -154,7 +122,7 @@ export function ContactPage() {
                 className="conservatory-input"
               />
             </label>
-            <label className="space-y-1.5 text-[13px] font-medium text-[var(--ink)]">
+            <label className="space-y-1.5 text-[14.5px] font-medium text-[var(--ink)]">
               Email Address *
               <input
                 required
@@ -165,7 +133,7 @@ export function ContactPage() {
                 className="conservatory-input"
               />
             </label>
-            <label className="space-y-1.5 text-[13px] font-medium text-[var(--ink)]">
+            <label className="space-y-1.5 text-[14.5px] font-medium text-[var(--ink)]">
               Phone / WhatsApp (Optional)
               <input
                 type="tel"
@@ -175,7 +143,7 @@ export function ContactPage() {
                 className="conservatory-input"
               />
             </label>
-            <label className="space-y-1.5 text-[13px] font-medium text-[var(--ink)]">
+            <label className="space-y-1.5 text-[14.5px] font-medium text-[var(--ink)]">
               Subject *
               <input
                 required
@@ -187,7 +155,7 @@ export function ContactPage() {
             </label>
           </div>
 
-          <label className="block space-y-1.5 text-[13px] font-medium text-[var(--ink)]">
+          <label className="block space-y-1.5 text-[14.5px] font-medium text-[var(--ink)]">
             Message *
             <textarea
               required
@@ -202,78 +170,30 @@ export function ContactPage() {
 
           <button type="submit" disabled={sending} className="btn-primary">
             <Send className="h-4 w-4" />
-            {sending ? "Sending…" : "Send Enquiry"}
+            {sending ? "Sending…" : "Send message"}
           </button>
         </form>
       </div>
 
-      {/* Accessible FAQ Accordion */}
-      <section id="faqs" className="space-y-6">
-        <div className="space-y-1">
-          <p className="text-[13px] font-medium text-[var(--brass)]">Frequently Asked Questions</p>
-          <h2 className="font-editorial text-[clamp(30px,3.8vw,44px)] leading-[1.1] text-[var(--ink)]">
-            Clear answers.
-          </h2>
+      <section id="faqs" className="pband tone-sugar scroll-mt-16">
+        <div className="wrap-page grid gap-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] lg:gap-20">
+          <h2 className="h-section">Questions people ask</h2>
+          {bootstrapLoading ? (
+            <p role="status">Loading…</p>
+          ) : faqs.length === 0 ? (
+            <p className="text-[18px]">Nothing here yet. Send us your question and we will reply.</p>
+          ) : (
+            <div className="border-b-2 border-[var(--ink)]">
+              {faqs.map((faq, i) => (
+                <details key={faq.id} open={i === 0} className="fold border-t-2 border-[var(--ink)]">
+                  <summary className="py-4 text-[19px] leading-snug">{faq.question}</summary>
+                  <p className="pb-6 max-w-[62ch] text-[17px] leading-relaxed">{faq.answer}</p>
+                </details>
+              ))}
+            </div>
+          )}
         </div>
-
-        {bootstrapLoading ? (
-          <div className="divide-y divide-[var(--line)] border-y border-[var(--line)] animate-pulse">
-            {[1, 2, 3].map((k) => (
-              <div key={k} className="py-5">
-                <div className="h-5 w-72 rounded bg-[var(--surface-subtle)]" />
-              </div>
-            ))}
-          </div>
-        ) : faqs.length === 0 ? (
-          <p className="text-[14.5px] text-[var(--ink-muted)] py-4">
-            No FAQs published yet. Send us an enquiry above or message us on WhatsApp.
-          </p>
-        ) : (
-          <div className="divide-y divide-[var(--line)] border-y border-[var(--line)]">
-            {faqs.map((faq) => {
-              const isOpen = openFaqId === faq.id;
-              const panelId = `faq-panel-${faq.id}`;
-              const btnId = `faq-btn-${faq.id}`;
-              return (
-                <div key={faq.id}>
-                  <button
-                    id={btnId}
-                    type="button"
-                    aria-expanded={isOpen}
-                    aria-controls={panelId}
-                    onClick={() => setOpenFaqId(isOpen ? null : faq.id)}
-                    className="w-full py-5 text-left flex items-center justify-between gap-4 hover:text-[var(--accent)] transition-colors cursor-pointer"
-                  >
-                    <div className="flex flex-wrap items-baseline gap-3">
-                      <span className="text-[12px] font-medium text-[var(--brass)] w-24 shrink-0">
-                        {faq.category}
-                      </span>
-                      <span className="text-[16.5px] font-medium text-[var(--ink)]">
-                        {faq.question}
-                      </span>
-                    </div>
-                    <ChevronDown
-                      strokeWidth={2}
-                      className={`h-5 w-5 shrink-0 text-[var(--ink-muted)] transition-transform duration-200 ${
-                        isOpen ? "rotate-180" : ""
-                      }`}
-                    />
-                  </button>
-                  <div
-                    id={panelId}
-                    role="region"
-                    aria-labelledby={btnId}
-                    hidden={!isOpen}
-                    className="pb-5 sm:pl-[108px] text-[15px] text-[var(--ink-muted)] leading-relaxed max-w-3xl"
-                  >
-                    {faq.answer}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
       </section>
-    </div>
+    </>
   );
 }

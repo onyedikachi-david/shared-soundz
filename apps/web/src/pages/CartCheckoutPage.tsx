@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, CheckCircle2, CreditCard, Minus, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { ArrowLeft, CreditCard, Minus, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { formatMoney, SHIPPING_ZONES, type Currency } from "@shared-soundz/core";
 import {
@@ -7,6 +7,7 @@ import {
   type OrderResponse,
   type PaymentVerifyResponse,
 } from "@/lib/api.ts";
+import { PageHero } from "@/components/Paper.tsx";
 import { AppLink, ConservatoryImage } from "@/components/StudioPrimitives.tsx";
 import { useApp } from "@/lib/context.tsx";
 
@@ -239,22 +240,22 @@ export function CartCheckoutPage() {
 
   if (confirmedReceipt) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-14 md:py-20">
-        <div className="rounded-2xl border border-[var(--accent)]/30 bg-[var(--surface)] p-8 md:p-10 space-y-6">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[var(--status-ok-soft)] text-[var(--status-ok)] px-3.5 py-1 text-[13px] font-medium">
-            <CheckCircle2 className="h-4 w-4" />
-            Payment Confirmed · Order Placed
-          </div>
-          <h1 className="font-editorial text-[36px] leading-[1.1] text-[var(--ink)]">
-            Order confirmed.
-          </h1>
+      <>
+        <PageHero
+          compact
+          tone="pear"
+          title="Order placed. Thank you."
+          lead="Payment received."
+        />
+        <div className="wrap-page py-14 md:py-20">
+        <div className="card max-w-3xl p-7 md:p-10 space-y-6">
           <p className="text-[15px] text-[var(--ink-muted)] leading-relaxed">
             Order reference{" "}
             <strong className="font-data text-[var(--ink)]">{confirmedReceipt.reference}</strong>.
             Our technicians are inspecting your instruments and an email receipt has been sent to{" "}
             <strong className="text-[var(--ink)]">{confirmedReceipt.email}</strong>.
           </p>
-          <dl className="divide-y divide-[var(--line)] border-y border-[var(--line)] text-[14px]">
+          <dl className="divide-y divide-[var(--line)] border-y border-[var(--line)] text-[15.5px]">
             <div className="py-3 flex justify-between">
               <dt className="text-[var(--ink-muted)]">Total Paid</dt>
               <dd className="font-data font-medium text-[var(--ink)]">
@@ -284,27 +285,26 @@ export function CartCheckoutPage() {
           </div>
         </div>
       </div>
+      </>
     );
   }
 
   return (
-    <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-10 py-10 md:py-14 space-y-10">
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-[var(--line)]">
-        <div className="space-y-1.5">
-          <p className="text-[13.5px] font-medium text-[var(--brass)]">Music Store Checkout</p>
-          <h1 className="font-editorial text-[clamp(34px,4.4vw,52px)] leading-[1.08] text-[var(--ink)]">
-            Your Shopping Bag
-          </h1>
-        </div>
-        <AppLink to="/store" className="btn-secondary">
-          <ArrowLeft className="h-4 w-4" />
-          Continue Shopping
-        </AppLink>
-      </div>
-
+    <>
+      <PageHero
+        compact
+        tone="sugar"
+        title="Your bag"
+        actions={
+          <AppLink to="/store" className="textlink">
+            Keep shopping
+          </AppLink>
+        }
+      />
+      <div className="wrap-page py-14 md:py-20">
       {returnNotice ? (
-        <div className="max-w-2xl mx-auto rounded-2xl border border-[var(--line-strong)] bg-[var(--surface)] p-8 space-y-5">
-          <div className="inline-flex items-center gap-2 text-[13px] font-medium text-[var(--status-warn)]">
+        <div className="max-w-2xl mx-auto card p-8 space-y-5">
+          <div className="inline-flex items-center gap-2 text-[14.5px] font-medium text-[var(--status-warn)]">
             <ShieldAlert className="h-4 w-4" />
             {returnNotice.tone === "pending"
               ? "Confirming Payment"
@@ -317,7 +317,7 @@ export function CartCheckoutPage() {
               ? "Waiting for payment confirmation"
               : "Your order is still unpaid"}
           </h2>
-          <p className="text-[14.5px] text-[var(--ink-muted)] leading-relaxed">
+          <p className="text-[16px] text-[var(--ink-muted)] leading-relaxed">
             Order Reference:{" "}
             <strong className="font-data text-[var(--ink)]">{returnNotice.reference}</strong>.{" "}
             {returnNotice.message}
@@ -346,9 +346,9 @@ export function CartCheckoutPage() {
           </div>
         </div>
       ) : pendingOrder ? (
-        <div className="max-w-2xl mx-auto rounded-2xl border border-[var(--line-strong)] bg-[var(--surface)] p-8 space-y-6">
+        <div className="max-w-2xl mx-auto card p-8 space-y-6">
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div className="inline-flex items-center gap-2 text-[13px] font-medium text-[var(--status-warn)]">
+            <div className="inline-flex items-center gap-2 text-[14.5px] font-medium text-[var(--status-warn)]">
               <ShieldAlert className="h-4 w-4" />
               Awaiting Payment Verification
             </div>
@@ -356,7 +356,7 @@ export function CartCheckoutPage() {
               type="button"
               disabled={verifying}
               onClick={() => setPendingOrder(null)}
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--ink-2)] hover:text-[var(--accent)] cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-[14.5px] font-medium text-[var(--ink-2)] hover:text-[var(--accent)] cursor-pointer"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Edit order details
@@ -366,14 +366,14 @@ export function CartCheckoutPage() {
           <h2 className="font-editorial text-[28px] leading-snug text-[var(--ink)]">
             Complete payment of {formatMoney(pendingOrder.total, pendingOrder.currency)}
           </h2>
-          <p className="text-[14.5px] text-[var(--ink-muted)] leading-relaxed">
+          <p className="text-[16px] text-[var(--ink-muted)] leading-relaxed">
             Order Reference:{" "}
             <strong className="font-data text-[var(--ink)]">{pendingOrder.reference}</strong>.
             Complete payment below to confirm dispatch and reserve stock.
           </p>
 
           {pendingOrder.payment.mode === "sandbox" && (
-            <div className="rounded-xl bg-[var(--brass-soft)] border border-[var(--brass)]/25 p-3.5 text-[13px] text-[var(--ink-2)]">
+            <div className="rounded-xl bg-[var(--brass-soft)] border border-[var(--brass)]/25 p-3.5 text-[14.5px] text-[var(--ink-2)]">
               Test payment mode is currently active on this server. Confirm below to complete your
               order.
             </div>
@@ -404,9 +404,9 @@ export function CartCheckoutPage() {
           </div>
         </div>
       ) : cart.length === 0 ? (
-        <div className="py-16 text-center space-y-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)]">
+        <div className="py-16 text-center space-y-4 card">
           <h2 className="font-editorial text-[28px] text-[var(--ink)]">Your bag is empty</h2>
-          <p className="text-[14.5px] text-[var(--ink-muted)]">
+          <p className="text-[16px] text-[var(--ink-muted)]">
             Explore digital pianos, upright acoustics, violins, guitars, stands, and accessories.
           </p>
           <AppLink to="/store" className="btn-primary mt-2">
@@ -416,12 +416,12 @@ export function CartCheckoutPage() {
       ) : (
         <form
           onSubmit={(e) => void handleCheckout(e)}
-          className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start"
+          className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px] gap-12 xl:gap-20 items-start"
         >
-          <div className="lg:col-span-7 space-y-10">
+          <div className="min-w-0 space-y-16">
             <section className="space-y-4">
-              <h2 className="font-editorial text-[24px] text-[var(--ink)]">
-                1. Selected instruments ({cart.length})
+              <h2 className="h-block">
+                What you are buying
               </h2>
               <div className="divide-y divide-[var(--line)] border-y border-[var(--line)]">
                 {cart.map((item) => {
@@ -439,14 +439,14 @@ export function CartCheckoutPage() {
                         <div className="font-medium text-[15px] text-[var(--ink)] truncate">
                           {item.name}
                         </div>
-                        <div className="font-data text-[13px] text-[var(--ink-muted)]">
+                        <div className="font-data text-[14.5px] text-[var(--ink-muted)]">
                           {formatMoney(
                             currency === "USD" ? item.priceUsd : item.priceNgn,
                             currency,
                           )}{" "}
                           each
                           {atMax && (
-                            <span className="ml-2 font-sans text-[12px] text-[var(--status-warn)]">
+                            <span className="ml-2 font-sans text-[14px] text-[var(--status-warn)]">
                               (Max stock: {item.stock})
                             </span>
                           )}
@@ -461,7 +461,7 @@ export function CartCheckoutPage() {
                         >
                           <Minus className="h-3.5 w-3.5" strokeWidth={2} />
                         </button>
-                        <span className="font-data w-7 text-center text-[14px] font-medium">
+                        <span className="font-data w-7 text-center text-[15.5px] font-medium">
                           {item.quantity}
                         </span>
                         <button
@@ -504,11 +504,11 @@ export function CartCheckoutPage() {
             </section>
 
             <section className="space-y-5">
-              <h2 className="font-editorial text-[24px] text-[var(--ink)]">
-                2. Delivery address and shipping
+              <h2 className="h-block">
+                Where should it go?
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <label className="space-y-1.5 text-[13px] font-medium text-[var(--ink)]">
+                <label className="space-y-1.5 text-[14.5px] font-medium text-[var(--ink)]">
                   Full Name *
                   <input
                     required
@@ -519,7 +519,7 @@ export function CartCheckoutPage() {
                     className="conservatory-input"
                   />
                 </label>
-                <label className="space-y-1.5 text-[13px] font-medium text-[var(--ink)]">
+                <label className="space-y-1.5 text-[14.5px] font-medium text-[var(--ink)]">
                   Email Address *
                   <input
                     required
@@ -531,7 +531,7 @@ export function CartCheckoutPage() {
                     className="conservatory-input"
                   />
                 </label>
-                <label className="space-y-1.5 text-[13px] font-medium text-[var(--ink)]">
+                <label className="space-y-1.5 text-[14.5px] font-medium text-[var(--ink)]">
                   Phone / WhatsApp *
                   <input
                     required
@@ -543,7 +543,7 @@ export function CartCheckoutPage() {
                     className="conservatory-input"
                   />
                 </label>
-                <label className="space-y-1.5 text-[13px] font-medium text-[var(--ink)]">
+                <label className="space-y-1.5 text-[14.5px] font-medium text-[var(--ink)]">
                   Country *
                   <input
                     required
@@ -554,7 +554,7 @@ export function CartCheckoutPage() {
                     className="conservatory-input"
                   />
                 </label>
-                <label className="sm:col-span-2 space-y-1.5 text-[13px] font-medium text-[var(--ink)]">
+                <label className="sm:col-span-2 space-y-1.5 text-[14.5px] font-medium text-[var(--ink)]">
                   Street Address *
                   <input
                     required
@@ -565,7 +565,7 @@ export function CartCheckoutPage() {
                     className="conservatory-input"
                   />
                 </label>
-                <label className="space-y-1.5 text-[13px] font-medium text-[var(--ink)]">
+                <label className="space-y-1.5 text-[14.5px] font-medium text-[var(--ink)]">
                   City *
                   <input
                     required
@@ -576,7 +576,7 @@ export function CartCheckoutPage() {
                     className="conservatory-input"
                   />
                 </label>
-                <label className="space-y-1.5 text-[13px] font-medium text-[var(--ink)]">
+                <label className="space-y-1.5 text-[14.5px] font-medium text-[var(--ink)]">
                   State / Region *
                   <input
                     required
@@ -590,7 +590,7 @@ export function CartCheckoutPage() {
               </div>
 
               <div className="pt-2 space-y-2.5">
-                <div className="text-[13px] font-medium text-[var(--ink)]">
+                <div className="text-[14.5px] font-medium text-[var(--ink)]">
                   Delivery Method &amp; Shipping Fee
                 </div>
                 <div
@@ -610,13 +610,9 @@ export function CartCheckoutPage() {
                           setShippingTouched(true);
                           setShippingZone(z.id);
                         }}
-                        className={`rounded-xl p-3.5 text-left border transition-colors cursor-pointer ${
-                          selected
-                            ? "bg-[var(--accent-soft)] border-[var(--accent)]"
-                            : "bg-[var(--surface)] border-[var(--line)] hover:border-[var(--line-strong)]"
-                        }`}
+                        className="pick pick--tall !gap-1 w-full"
                       >
-                        <div className="flex justify-between gap-2 font-medium text-[13.5px] text-[var(--ink)]">
+                        <div className="flex justify-between gap-3 w-full">
                           <span>{z.label}</span>
                           <span className="font-data shrink-0">
                             {z.feeNgn === 0
@@ -624,7 +620,7 @@ export function CartCheckoutPage() {
                               : formatMoney(currency === "USD" ? z.feeUsd : z.feeNgn, currency)}
                           </span>
                         </div>
-                        <div className="text-[12px] text-[var(--ink-muted)] mt-0.5">{z.eta}</div>
+                        <div className="text-[15px] font-medium">{z.eta}</div>
                       </button>
                     );
                   })}
@@ -633,14 +629,17 @@ export function CartCheckoutPage() {
             </section>
           </div>
 
-          {/* Right Ebony Order Summary */}
-          <aside className="lg:col-span-5 rounded-2xl bg-[var(--stage)] text-[var(--ink-on-dark)] p-6 md:p-7 space-y-5 lg:sticky lg:top-24">
-            <h2 className="font-editorial text-[24px] text-white">Order Summary</h2>
-
+          <aside className="paper tone-pear px-7 py-11 space-y-6 lg:sticky lg:top-24">
+            <div className="space-y-2">
+              <h2 className="text-[20px] font-semibold">Total</h2>
+              <p className="price-xl" aria-live="polite">
+                {formatMoney(total, currency)}
+              </p>
+            </div>
             <div className="space-y-3">
               <div>
-                <div className="text-[12px] text-[var(--ink-on-dark-muted)] mb-1.5">Currency</div>
-                <div role="radiogroup" aria-label="Billing currency" className="grid grid-cols-2 gap-2">
+                <div className="font-semibold mb-2">Pay in</div>
+                <div role="radiogroup" aria-label="Billing currency" className="grid grid-cols-2 gap-3">
                   {(["NGN", "USD"] as const).map((c) => (
                     <button
                       key={c}
@@ -648,49 +647,41 @@ export function CartCheckoutPage() {
                       role="radio"
                       aria-checked={currency === c}
                       onClick={() => setCurrency(c)}
-                      className={`rounded-lg py-2 font-data text-[13px] font-medium border transition-colors cursor-pointer ${
-                        currency === c
-                          ? "bg-[var(--champagne)] text-[var(--stage)] border-[var(--champagne)]"
-                          : "border-white/20 text-white/80 hover:border-white/50"
-                      }`}
+                      className="pick !px-3"
                     >
-                      {c === "NGN" ? "₦ NGN" : "$ USD"}
+                      {c === "NGN" ? "Naira" : "Dollars"}
                     </button>
                   ))}
                 </div>
               </div>
 
-              <div className="rounded-lg border border-white/15 bg-white/5 px-3.5 py-2.5 text-[12.5px] text-[var(--ink-on-dark-muted)]">
-                <span className="font-medium text-white">Accepted methods:</span>{" "}
+              <p className="text-[15px]">
                 {currency === "NGN"
-                  ? "Cards & Nigerian bank transfer"
-                  : "International debit & credit cards"}
-              </div>
+                  ? "Pay by card or Nigerian bank transfer."
+                  : "Pay with an international debit or credit card."}
+              </p>
             </div>
 
-            <dl className="space-y-2.5 text-[14px] pt-3 border-t border-[var(--line-dark)]">
-              <div className="flex justify-between text-[var(--ink-on-dark-muted)]">
-                <dt>Subtotal</dt>
-                <dd className="font-data text-white">{formatMoney(subtotal, currency)}</dd>
+            <dl className="space-y-2 text-[16px]">
+              <div className="flex justify-between gap-4">
+                <dt>Instruments</dt>
+                <dd className="font-data font-semibold">{formatMoney(subtotal, currency)}</dd>
               </div>
-              <div className="flex justify-between text-[var(--ink-on-dark-muted)]">
+              <div className="flex justify-between gap-4">
                 <dt>{zone.label}</dt>
-                <dd className="font-data text-white">
+                <dd className="font-data font-semibold">
                   {shippingFee === 0 ? "Free" : formatMoney(shippingFee, currency)}
                 </dd>
               </div>
-              <div className="flex justify-between items-baseline text-[22px] font-medium pt-3 border-t border-[var(--line-dark)] text-white">
-                <dt>Total</dt>
-                <dd className="font-data">{formatMoney(total, currency)}</dd>
-              </div>
             </dl>
 
-            <button type="submit" disabled={submitting} className="btn-on-dark w-full">
+            <button type="submit" disabled={submitting} className="btn-primary w-full">
               {submitting ? "Creating Order…" : "Proceed to Payment"}
             </button>
           </aside>
         </form>
       )}
-    </div>
+      </div>
+    </>
   );
 }

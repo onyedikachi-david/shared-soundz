@@ -1,0 +1,19 @@
+{
+  "name": "shared-soundz",
+  "main": "apps/server/src/cloudflare/worker.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "build": { "command": "bun run --filter @shared-soundz/web build" },
+  "assets": {
+    "directory": "apps/web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/uploads/*", "/healthz"]
+  },
+  "durable_objects": { "bindings": [{ "name": "SITE", "class_name": "Site" }] },
+  // Never remove or rename: this is the live database
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Site"] }],
+  "vars": { "TRUST_PROXY": "true" },
+  // Keep the settings entered in the Cloudflare dashboard on every deploy
+  "keep_vars": true,
+  "observability": { "enabled": true }
+}
