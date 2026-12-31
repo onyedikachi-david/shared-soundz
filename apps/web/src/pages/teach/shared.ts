@@ -38,6 +38,7 @@ export interface TeacherMe {
     active: boolean;
     reviewStatus: "draft" | "submitted" | "approved";
     bankName: string;
+    bankCode: string;
     accountNumber: string;
     accountName: string;
   };

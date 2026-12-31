@@ -9,6 +9,7 @@ import { QueryStateGuard, type AdminTeacherDto } from "./AdminShared.tsx";
 interface MoneyDto {
   statements: StatementDto[];
   platformPercent: number;
+  sendsWithBachs: boolean;
   income: Array<{ month: string; currency: Currency; courses: number; store: number }>;
 }
 
@@ -38,6 +39,7 @@ export function MoneyOverview({
   // Months still to come only repeat what is already booked
   const started = data?.statements.filter((s) => s.month <= currentMonth()) ?? [];
   const toPay = data?.statements.filter((s) => s.status === "requested") ?? [];
+  const onTheWay = data?.statements.filter((s) => s.status === "processing").length ?? 0;
 
   return (
     <QueryStateGuard
@@ -51,7 +53,11 @@ export function MoneyOverview({
           <section className="space-y-4">
             <h2 className="h-block">Withdrawals to pay</h2>
             {toPay.length === 0 ? (
-              <p className="text-[17px]">Nothing to pay right now.</p>
+              <p className="text-[17px]">
+                {data.sendsWithBachs
+                  ? "Nothing needs you. Bachs pays teachers from your naira balance when they withdraw."
+                  : "Nothing to pay right now."}
+              </p>
             ) : (
               <ul className="card divide-y divide-[var(--line)]">
                 {toPay.map((s) => (
@@ -59,10 +65,16 @@ export function MoneyOverview({
                     key={s.payout!.id}
                     statement={s}
                     name={nameOf(s.teacherId)}
+                    canSend={data.sendsWithBachs && s.currency === "NGN" && s.payout!.bankCode !== ""}
                     onChanged={onChanged}
                   />
                 ))}
               </ul>
+            )}
+            {onTheWay > 0 && (
+              <p className="text-[17px]">
+                {onTheWay} more {onTheWay === 1 ? "is" : "are"} on the way to the bank.
+              </p>
             )}
           </section>
 
@@ -149,10 +161,12 @@ export function MoneyOverview({
 function Withdrawal({
   statement: s,
   name,
+  canSend,
   onChanged,
 }: {
   statement: StatementDto;
   name: string;
+  canSend: boolean;
   onChanged: () => void;
 }) {
   const payout = s.payout!;
@@ -170,6 +184,19 @@ function Withdrawal({
       toast.success(status === "paid" ? `${name} has been told.` : `${name} can try again.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save the change.");
+    } finally {
+      onChanged();
+      setBusy(false);
+    }
+  };
+
+  const sendWithBachs = async () => {
+    setBusy(true);
+    try {
+      await apiFetch(`/api/admin/payouts/${payout.id}/send`, { method: "POST" });
+      toast.success(`On its way to ${name}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Bachs could not send it.");
     } finally {
       onChanged();
       setBusy(false);
@@ -194,10 +221,25 @@ function Withdrawal({
           {formatMoney(payout.amount, s.currency)}
         </p>
       </div>
+      {payout.note && <p className="text-[16px] font-medium">{payout.note}</p>}
       {asking === null ? (
         <div className="flex flex-wrap items-center gap-5">
-          <button type="button" className="btn-primary" onClick={() => setAsking("paid")}>
-            I have paid this
+          {canSend && (
+            <button
+              type="button"
+              disabled={busy}
+              className="btn-primary"
+              onClick={() => void sendWithBachs()}
+            >
+              {busy ? "Sending…" : "Send with Bachs"}
+            </button>
+          )}
+          <button
+            type="button"
+            className={canSend ? "textlink" : "btn-primary"}
+            onClick={() => setAsking("paid")}
+          >
+            {canSend ? "I paid it another way" : "I have paid this"}
           </button>
           <button type="button" className="textlink" onClick={() => setAsking("failed")}>
             It did not go through

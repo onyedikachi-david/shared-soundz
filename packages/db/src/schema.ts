@@ -73,6 +73,7 @@ export const teachers = sqliteTable("teachers", {
   bankCode: text("bank_code").notNull().default(""),
   accountNumber: text("account_number").notNull().default(""),
   accountName: text("account_name").notNull().default(""),
+  payoutAccount: text("payout_account").notNull().default(""), // their Bachs sub account, "live:acct_…"
   createdAt: text("created_at").notNull(),
 });
 
@@ -119,6 +120,8 @@ export const payouts = sqliteTable(
     accountNumber: text("account_number").notNull(),
     accountName: text("account_name").notNull(),
     providerId: text("provider_id").notNull().default(""),
+    transferId: text("transfer_id").notNull().default(""), // set once the money is in their sub account
+    attempt: integer("attempt").notNull().default(0),
     note: text("note").notNull().default(""),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),

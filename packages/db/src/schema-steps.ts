@@ -315,6 +315,7 @@ export function* schemaSteps(): Generator<string, void, Columns> {
     ["account_number", "TEXT NOT NULL DEFAULT ''"],
     ["account_name", "TEXT NOT NULL DEFAULT ''"],
     ["instruments", "TEXT NOT NULL DEFAULT '[]'"],
+    ["payout_account", "TEXT NOT NULL DEFAULT ''"],
   ] as const) {
     if (!teacherCols.some((c) => c.name === name)) {
       yield `ALTER TABLE teachers ADD COLUMN ${name} ${type}`;
@@ -355,6 +356,8 @@ export function* schemaSteps(): Generator<string, void, Columns> {
       account_number TEXT NOT NULL,
       account_name TEXT NOT NULL,
       provider_id TEXT NOT NULL DEFAULT '',
+      transfer_id TEXT NOT NULL DEFAULT '',
+      attempt INTEGER NOT NULL DEFAULT 0,
       note TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,

@@ -9,6 +9,7 @@ export interface PayoutDto {
   bankCode: string;
   accountNumber: string;
   accountName: string;
+  transferId: string;
   note: string;
   createdAt: string;
   updatedAt: string;

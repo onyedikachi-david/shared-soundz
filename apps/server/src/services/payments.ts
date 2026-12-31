@@ -1,7 +1,9 @@
 import type { Currency, PaymentProvider } from "@shared-soundz/core";
 import {
   BachsApiError,
+  createBachsApi,
   createBachsCheckoutGateway,
+  type BachsApi,
   type BachsCheckoutGateway,
   type BachsFetch,
 } from "./bachs.ts";
@@ -74,6 +76,13 @@ export function createPaymentService(config: BachsRuntimeConfig = {}) {
 
   return {
     isBachsConfigured: (): boolean => resolveApiKey().length > 0,
+    /** For paying teachers. Null when no key is set, or only a test key on the live site. */
+    getApi: (): BachsApi | null => {
+      const apiKey = resolveApiKey();
+      if (!apiKey) return null;
+      const api = createBachsApi({ apiKey, fetch: config.fetch });
+      return api.isLiveKey || (config.allowSandbox ?? true) ? api : null;
+    },
     getWebhookSecret: (): string => resolveWebhookSecret(),
 
     initializePayment: async (

@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { formatMoney } from "@shared-soundz/core";
+import { apiFetch } from "@/lib/api.ts";
 import { formatInstant } from "@/lib/schedule.ts";
 import {
   currentMonth,
@@ -111,7 +113,7 @@ export function TeacherPay({ me, onChanged }: { me: TeacherMe; onChanged: () => 
                     <p className="text-[18px] font-semibold">{monthName(s.month)}</p>
                     <p className="text-[15px]">
                       {s.status === "paid"
-                        ? `Paid ${formatInstant(s.payout!.updatedAt, me.profile.timezone)}`
+                        ? `Paid ${formatInstant(s.payout!.updatedAt, me.profile.timezone)}.`
                         : "On its way. We will email you when it is sent."}{" "}
                       Reference {s.payout!.reference}
                     </p>
@@ -123,68 +125,141 @@ export function TeacherPay({ me, onChanged }: { me: TeacherMe; onChanged: () => 
           </section>
         )}
       </div>
-      <BankForm me={me} onChanged={onChanged} />
+      <BankForm key={me.profile.bankCode + me.profile.accountNumber} me={me} onChanged={onChanged} />
     </div>
   );
 }
 
+/** A bank that is not on the list, so the school sends the money itself. */
+const OTHER_BANK = "other";
+
 function BankForm({ me, onChanged }: { me: TeacherMe; onChanged: () => Promise<unknown> }) {
   const [busy, run] = useTeacherAction(onChanged);
   const { profile } = me;
-  const [bankName, setBankName] = useState(profile.bankName);
+  const banksQ = useQuery({
+    queryKey: ["teacher-banks"],
+    queryFn: () => apiFetch<{ banks: Array<{ name: string; code: string }> }>("/api/teacher/banks"),
+    staleTime: 3_600_000,
+  });
+  const banks = banksQ.data?.banks ?? [];
+  const [picked, setPicked] = useState(
+    profile.bankCode || (profile.accountNumber ? OTHER_BANK : ""),
+  );
+  const [bankName, setBankName] = useState(profile.bankCode ? "" : profile.bankName);
   const [accountNumber, setAccountNumber] = useState(profile.accountNumber);
   const [accountName, setAccountName] = useState(profile.accountName);
-  const changed =
-    bankName !== profile.bankName ||
-    accountNumber !== profile.accountNumber ||
-    accountName !== profile.accountName;
+
+  const byHand = !banksQ.isLoading && (banks.length === 0 || picked === OTHER_BANK);
+  const changed = byHand
+    ? Boolean(profile.bankCode) ||
+      bankName !== profile.bankName ||
+      accountNumber !== profile.accountNumber ||
+      accountName !== profile.accountName
+    : picked !== profile.bankCode || accountNumber !== profile.accountNumber;
+
+  if (banksQ.isError) {
+    return (
+      <div className="card p-6 space-y-4">
+        <h2 className="text-[22px] font-bold">Where we send your pay</h2>
+        <p>We could not load the list of banks.</p>
+        <button type="button" className="btn-secondary" onClick={() => void banksQ.refetch()}>
+          Try again
+        </button>
+      </div>
+    );
+  }
 
   return (
     <form
       className="card p-6 space-y-5"
       onSubmit={(e) => {
         e.preventDefault();
-        void run("PUT", "/bank", { bankName, accountNumber, accountName }, "Bank details saved.");
+        const body = byHand
+          ? { bankName, accountNumber, accountName }
+          : {
+              bankName: banks.find((b) => b.code === picked)?.name ?? "",
+              bankCode: picked,
+              accountNumber,
+            };
+        void run("PUT", "/bank", body, "Bank details saved.");
       }}
     >
       <h2 className="text-[22px] font-bold">Where we send your pay</h2>
-      <label className="block space-y-1.5">
-        <span className="block font-medium">Bank</span>
-        <input
-          id="bank-name"
-          required
-          minLength={2}
-          maxLength={100}
-          value={bankName}
-          onChange={(e) => setBankName(e.target.value)}
-          className="conservatory-input"
-        />
-      </label>
+      {banks.length > 0 && (
+        <label className="block space-y-1.5">
+          <span className="block font-medium">Bank</span>
+          <select
+            id="bank-name"
+            required
+            value={picked}
+            onChange={(e) => setPicked(e.target.value)}
+            className="conservatory-input"
+          >
+            <option value="" disabled>
+              Choose your bank
+            </option>
+            {banks.map((b) => (
+              <option key={b.code} value={b.code}>
+                {b.name}
+              </option>
+            ))}
+            <option value={OTHER_BANK}>A bank outside Nigeria</option>
+          </select>
+        </label>
+      )}
+      {byHand && (
+        <label className="block space-y-1.5">
+          <span className="block font-medium">{banks.length > 0 ? "Name of the bank" : "Bank"}</span>
+          <input
+            id={banks.length > 0 ? undefined : "bank-name"}
+            required
+            minLength={2}
+            maxLength={100}
+            value={bankName}
+            onChange={(e) => setBankName(e.target.value)}
+            className="conservatory-input"
+          />
+        </label>
+      )}
       <label className="block space-y-1.5">
         <span className="block font-medium">Account number</span>
         <input
           required
-          inputMode="numeric"
-          pattern="[0-9A-Za-z ]{6,40}"
-          title="At least 6 letters or numbers"
+          inputMode={byHand ? "text" : "numeric"}
+          pattern={byHand ? "[0-9A-Za-z ]{6,40}" : "[0-9]{10}"}
+          title={byHand ? "At least 6 letters or numbers" : "10 digits"}
           value={accountNumber}
           onChange={(e) => setAccountNumber(e.target.value)}
           className="conservatory-input tabular-nums"
         />
       </label>
-      <label className="block space-y-1.5">
-        <span className="block font-medium">Name on the account</span>
-        <input
-          required
-          minLength={2}
-          maxLength={120}
-          value={accountName}
-          onChange={(e) => setAccountName(e.target.value)}
-          className="conservatory-input"
-        />
-      </label>
+      {byHand ? (
+        <label className="block space-y-1.5">
+          <span className="block font-medium">Name on the account</span>
+          <input
+            required
+            minLength={2}
+            maxLength={120}
+            value={accountName}
+            onChange={(e) => setAccountName(e.target.value)}
+            className="conservatory-input"
+          />
+        </label>
+      ) : (
+        !changed && (
+          <p className="text-[16px]">
+            In the name of <strong>{profile.accountName}</strong>
+          </p>
+        )
+      )}
       <button type="submit" disabled={busy || !changed} className="btn-primary w-full">
-        {busy ? "Saving…" : changed || !profile.accountNumber ? "Save bank details" : "Saved"}
+        {busy
+          ? byHand
+            ? "Saving…"
+            : "Checking with the bank…"
+          : changed || !profile.accountNumber
+            ? "Save bank details"
+            : "Saved"}
       </button>
     </form>
   );

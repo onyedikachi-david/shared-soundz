@@ -61,4 +61,11 @@ Edit `.env` on your server and restart the app:
 
 - **Bachs Payments:** Set `BACHS_API_KEY` (`sk_live_...` on the live site, where checkout stays off without it; `sk_sandbox_...` for testing — supports NGN cards & bank transfer and international USD cards) and `BACHS_WEBHOOK_SECRET` (`whsec_...`).
 - **Bachs Webhook Endpoint:** In your Bachs dashboard, register `https://<your-domain>/api/payments/webhooks/bachs` for `collection.succeeded`, `checkout.completed`, `collection.failed`, and `refund.paid` events.
+- **Paying teachers:** Teachers withdraw from their own dashboard, and Bachs sends the money from the school's naira balance. For this to work:
+  - The Bachs account must be a **registered business**. Personal accounts cannot pay other people.
+  - Leave enough naira in the Bachs balance. Automatic payouts of your own balance would empty it before teachers withdraw.
+  - The key needs these permissions: `connected_accounts:write`, `transfers:read`, `transfers:write`, `payouts:read` and `payouts:write`, besides payments.
+  - Add `payout.paid` and `payout.failed` to the webhook above, and set its event source to `all`.
+  - Bachs charges the school ₦50 for each withdrawal.
+  - Dollar pay, and banks outside Nigeria, wait under **Money** for you to pay by hand. So does anything Bachs refuses, with the reason.
 - **Email Delivery (SMTP):** Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, and `ADMIN_NOTIFICATION_EMAIL` (works with Zoho Mail, Google Workspace, Resend, or Brevo). When blank, emails are only logged in **Admin Dashboard → Payments & Emails** and never delivered. The live site needs this: students who paid before creating an account must confirm their email to see their lessons.

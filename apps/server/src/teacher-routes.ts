@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gt, isNull, ne, or } from "drizzle-orm";
 import { Elysia, t } from "elysia";
-import { formatMoney, generatePaymentReference, type Currency } from "@shared-soundz/core";
+import { generatePaymentReference } from "@shared-soundz/core";
 import {
   lessonSessions,
   payouts,
@@ -16,6 +16,8 @@ import { getAdminNotificationEmail, sendAndLogEmail } from "./services/email.ts"
 import { formatLessonTime } from "./services/lesson-moves.ts";
 import { cleanSlots, parseSlots } from "./services/lesson-times.ts";
 import { isValidTimeZone } from "./services/meet.ts";
+import type { PayoutService } from "./services/payouts.ts";
+import { createRateLimiter } from "./services/rate-limit.ts";
 import {
   instrumentsOf,
   missingFromProfile,
@@ -35,15 +37,20 @@ export function teacherRoutes({
   db,
   files,
   appUrl,
+  payoutService,
   resolveUser,
 }: {
   db: SharedSoundzDb;
   files: FileStore;
   appUrl: string;
+  payoutService: PayoutService;
   resolveUser: (cookie: unknown) => Promise<SessionUser | null>;
 }) {
   const update = (id: string, values: Partial<typeof teachers.$inferInsert>) =>
     db.update(teachers).set(values).where(eq(teachers.id, id));
+
+  // Every save looks up a name at the bank, which must not become a way to look up strangers
+  const bankChecks = createRateLimiter(db, { name: "bank", max: 10, windowMs: 3_600_000 });
 
   return new Elysia({ name: "teacher-routes", prefix: "/api/teacher" })
     .derive(async ({ cookie }) => {
@@ -65,7 +72,8 @@ export function teacherRoutes({
     })
 
     .get("/me", async ({ teacher: signedIn }) => {
-      const teacher = signedIn!;
+      const { payoutAccount: _, ...teacher } = signedIn!;
+      await payoutService.refresh(teacher.id);
       const [lessons, notices, statements, percent, rated, progs] = await Promise.all([
         db
           .select({
@@ -108,16 +116,19 @@ export function teacherRoutes({
       return {
         profile: {
           ...teacher,
-          instruments: instrumentsOf(teacher, taught),
+          instruments: instrumentsOf(signedIn!, taught),
           availability: parseSlots(teacher.availability),
         },
-        missing: missingFromProfile(teacher),
+        missing: missingFromProfile(signedIn!),
         courseInstruments: taught,
         rating: rated.get(teacher.id) ?? null,
         platformPercent: percent,
         lessons,
         notices,
-        statements,
+        // Why the school has to pay one by hand is the school's business
+        statements: statements.map((s) =>
+          s.status === "requested" && s.payout ? { ...s, payout: { ...s.payout, note: "" } } : s,
+        ),
       };
     })
 
@@ -206,6 +217,14 @@ export function teacherRoutes({
       },
     )
 
+    .get("/banks", async ({ status }) => {
+      try {
+        return { banks: await payoutService.banks() };
+      } catch {
+        return status(503, { error: "We could not load the list of banks. Try again in a moment." });
+      }
+    })
+
     .put(
       "/bank",
       {
@@ -213,16 +232,37 @@ export function teacherRoutes({
           bankName: t.String({ minLength: 2, maxLength: 100 }),
           bankCode: t.Optional(t.String({ maxLength: 20 })),
           accountNumber: t.String({ minLength: 6, maxLength: 40 }),
-          accountName: t.String({ minLength: 2, maxLength: 120 }),
+          accountName: t.Optional(t.String({ maxLength: 120 })),
         }),
       },
-      async ({ teacher, body }) => {
-        await update(teacher!.id, {
-          bankName: body.bankName.trim(),
-          bankCode: (body.bankCode ?? "").trim(),
-          accountNumber: body.accountNumber.replace(/\s+/g, ""),
-          accountName: body.accountName.trim(),
-        });
+      async ({ teacher, body, status }) => {
+        const bankCode = (body.bankCode ?? "").trim();
+        const accountNumber = body.accountNumber.replace(/\s+/g, "");
+        let bankName = body.bankName.trim();
+        let accountName = (body.accountName ?? "").trim();
+        if (bankCode) {
+          if (!/^\d{10}$/.test(accountNumber)) {
+            return status(400, { error: "Nigerian account numbers have 10 digits." });
+          }
+          if ((await bankChecks.take(teacher!.id)) > 0) {
+            return status(429, { error: "You have tried this too many times. Try again in an hour." });
+          }
+          try {
+            const bank = (await payoutService.banks()).find((b) => b.code === bankCode);
+            if (!bank) return status(400, { error: "Choose your bank from the list." });
+            const holder = await payoutService.holderName(bankCode, accountNumber);
+            if (!holder) {
+              return status(400, { error: `${bank.name} has no account with that number.` });
+            }
+            bankName = bank.name;
+            accountName = holder;
+          } catch {
+            return status(503, { error: "We could not check the account. Try again in a moment." });
+          }
+        } else if (accountName.length < 2) {
+          return status(400, { error: "Add the name on the account." });
+        }
+        await update(teacher!.id, { bankName, bankCode, accountNumber, accountName });
         // Someone else changing where the money goes should not go unnoticed
         await sendAndLogEmail(db, {
           recipient: teacher!.email,
@@ -230,7 +270,7 @@ export function teacherRoutes({
           body: `Hello ${teacher!.fullName},\n\nThe bank account for your withdrawals was just changed on your dashboard. If this was not you, change your password and contact us straight away.\n\nShared Soundz Musical Consult`,
           kind: "teacher_bank_changed",
         });
-        return { ok: true };
+        return { ok: true, accountName };
       },
     )
 
@@ -332,7 +372,7 @@ export function teacherRoutes({
         const saved = statement.payout
           ? await db
               .update(payouts)
-              .set({ ...bank, status: "requested", note: "", providerId: "" })
+              .set({ ...bank, status: "requested", note: "" })
               .where(and(eq(payouts.id, statement.payout.id), eq(payouts.status, "failed")))
               .returning()
           : await db
@@ -354,13 +394,8 @@ export function teacherRoutes({
               .returning();
         const payout = saved[0];
         if (!payout) return status(409, { error: "You have already withdrawn this month." });
-        await sendAndLogEmail(db, {
-          recipient: getAdminNotificationEmail(),
-          subject: `Withdrawal requested: ${teacher.fullName}, ${formatMoney(payout.amount, payout.currency as Currency)}`,
-          body: `${teacher.fullName} asks to withdraw ${formatMoney(payout.amount, payout.currency as Currency)} for ${payout.month} (${payout.lessons} lessons, all marked as done).\n\nReference: ${payout.reference}\n\nThe bank details are at ${appUrl}/admin under Money.`,
-          kind: "admin_withdrawal",
-        });
-        return { ok: true, status: payout.status, amount: payout.amount, currency: payout.currency };
+        const sent = await payoutService.start(payout.id);
+        return { ok: true, status: sent?.status ?? payout.status, amount: payout.amount, currency: payout.currency };
       },
     );
 }

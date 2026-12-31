@@ -88,6 +88,7 @@ import {
   PaymentsUnavailableError,
   type BachsRuntimeConfig,
 } from "./services/payments.ts";
+import { createPayoutService } from "./services/payouts.ts";
 import { createRateLimiter, resolveClientIp } from "./services/rate-limit.ts";
 import {
   instrumentsOf,
@@ -168,6 +169,11 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
   const paymentService = createPaymentService({
     allowSandbox: !production || process.env.ALLOW_SANDBOX_PAYMENTS === "true",
     ...options.bachs,
+  });
+  const payoutService = createPayoutService({
+    db,
+    appUrl: (process.env.APP_URL ?? "http://localhost:5173").replace(/\/+$/, ""),
+    getApi: paymentService.getApi,
   });
   const loginLimiter = createRateLimiter(db, { name: "login", max: 8, windowMs: 15 * 60_000 });
   const verificationEmailLimiter = createRateLimiter(db, { name: "verify-email", max: 3, windowMs: 15 * 60_000 });
@@ -1326,6 +1332,12 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           .onConflictDoNothing();
       };
 
+      const payoutEvent = await payoutService.handleEvent(payload);
+      if (payoutEvent) {
+        await recordEvent(payoutEvent.eventId, rawEventType, payoutEvent.reference);
+        return { status: "processed" as const };
+      }
+
       const collectionSucceeded = parseBachsCollectionSucceededEvent(payload);
       if (collectionSucceeded) {
         const payment = await findPaymentByCheckoutOrReference({
@@ -2112,7 +2124,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
       };
     })
 
-    .use(teacherRoutes({ db, files, appUrl, resolveUser }))
+    .use(teacherRoutes({ db, files, appUrl, payoutService, resolveUser }))
 
     // -------------------------------------------------------------------------
     // ADMINISTRATOR DASHBOARD API (Strict Admin Role Guard)
@@ -2950,6 +2962,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
 
         // What teachers have earned, and the withdrawals to pay
         .get("/money", async () => {
+          await payoutService.refresh();
           const [statements, percent, paid] = await Promise.all([
             teacherStatements(db),
             platformPercent(db),
@@ -2964,7 +2977,12 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
             else row.courses += p.amount;
           }
           income.sort((a, b) => b.month.localeCompare(a.month));
-          return { statements, platformPercent: percent, income };
+          return {
+            statements,
+            platformPercent: percent,
+            income,
+            sendsWithBachs: payoutService.isAutomatic(),
+          };
         })
         .put("/platform-percent", {
           body: t.Object({ percent: t.Integer({ minimum: 0, maximum: 90 }) }),
@@ -2989,29 +3007,17 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           }),
         }, async ({ params, body, status }) => {
           const note = body.note?.trim() ?? "";
-          const [payout] = await db
-            .update(payouts)
-            .set({ status: body.status, note, updatedAt: new Date().toISOString() })
-            .where(and(eq(payouts.id, params.id), eq(payouts.status, "requested")))
-            .returning();
-          if (!payout) return status(409, { error: "This withdrawal has already been dealt with." });
-          const amount = formatMoney(payout.amount, payout.currency as Currency);
-          await tellTeacher(
-            db,
-            payout.teacherId,
-            body.status === "paid"
-              ? {
-                  appUrl,
-                  subject: `You have been paid ${amount}`,
-                  message: `We sent ${amount} for ${payout.month} to your ${payout.bankName} account.`,
-                }
-              : {
-                  appUrl,
-                  subject: "Your withdrawal did not go through",
-                  message: `We could not send ${amount} for ${payout.month}.${note ? ` ${note}` : ""} Check your bank details and withdraw again.`,
-                },
-          );
+          const problem = await payoutService.settleByHand(params.id, body.status, note);
+          if (problem) return status(409, { error: problem });
           return { ok: true };
+        })
+        .post("/payouts/:id/send", async ({ params, status }) => {
+          const payout = await payoutService.start(params.id);
+          if (!payout) return status(409, { error: "This withdrawal has already been dealt with." });
+          if (payout.status === "requested") {
+            return status(409, { error: payout.note || "Bachs cannot send this one. Pay it yourself." });
+          }
+          return { ok: true, status: payout.status };
         })
 
         // Payments, Enquiries, FAQs, Settings, Emails, Database Backup
