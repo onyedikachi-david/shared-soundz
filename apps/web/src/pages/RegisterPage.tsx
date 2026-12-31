@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, CreditCard, ShieldAlert, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { formatMoney, type Currency } from "@shared-soundz/core";
@@ -6,11 +7,13 @@ import {
   apiFetch,
   type PaymentVerifyResponse,
   type RegistrationResponse,
+  type TeacherOptionDto,
 } from "@/lib/api.ts";
 import { AppLink } from "@/components/StudioPrimitives.tsx";
 import { Select } from "@/components/Select.tsx";
 import { PageHero } from "@/components/Paper.tsx";
 import { LessonWeekPicker } from "@/components/LessonWeekPicker.tsx";
+import { TeacherPicker, type TeacherChoice } from "@/components/TeacherPicker.tsx";
 import { useApp } from "@/lib/context.tsx";
 import {
   courseLabel,
@@ -18,30 +21,22 @@ import {
   formatDays,
   formatHour,
   formatStartTime,
+  isFreeAt,
   isTimezone,
-  PRIORITY_TIMEZONES,
+  registerLink,
   scheduleOf,
   slotsFromQuery,
   timezoneFor,
+  timezoneOptions,
   type LessonSlots,
 } from "@/lib/schedule.ts";
 
-function buildTimezoneList(): string[] {
-  try {
-    const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
-    const all = intl.supportedValuesOf ? intl.supportedValuesOf("timeZone") : [];
-    const rest = all.filter((tz) => !PRIORITY_TIMEZONES.includes(tz));
-    return [...PRIORITY_TIMEZONES, ...rest];
-  } catch {
-    return PRIORITY_TIMEZONES;
-  }
-}
+const NONE_OPEN = new Set<string>();
 
 export function RegisterPage() {
-  const { bootstrap, currency, setCurrency, user } = useApp();
+  const { bootstrap, currency, setCurrency, user, authLoading, navigate } = useApp();
   const programmes = bootstrap?.programmes ?? [];
 
-  const timezones = useMemo(() => buildTimezoneList(), []);
   const experienceOptions = useMemo(
     () => [
       { value: "Complete beginner (0–6 months)", label: "Complete beginner (0–6 months)" },
@@ -95,20 +90,12 @@ export function RegisterPage() {
   const [timezone, setTimezone] = useState<string>(
     () => queryTimezone || timezoneFor(user),
   );
-  const timezoneOptions = useMemo(
-    () =>
-      // Browsers can report a zone that is missing from their own list, such as "UTC"
-      [...new Set([timezone, ...timezones])].map((tz) => ({
-        value: tz,
-        label: tz,
-        keywords: tz.replace(/[_/]/g, " "),
-      })),
-    [timezones, timezone],
-  );
+  const zoneOptions = useMemo(() => timezoneOptions(timezone), [timezone]);
   const [previousExperience, setPreviousExperience] = useState("Complete beginner (0–6 months)");
   const [slots, setSlots] = useState<LessonSlots>(() => slotsFromQuery(queryParams));
   const preferredDays = formatDays(slots.days);
   const preferredTime = slots.hour === null ? "" : formatStartTime(slots.hour);
+  const [teacherId, setTeacherId] = useState(queryParams.get("teacher") ?? "");
   const [additionalInfo, setAdditionalInfo] = useState("");
   const [forChild, setForChild] = useState(false);
   const [childName, setChildName] = useState("");
@@ -132,6 +119,7 @@ export function RegisterPage() {
   const [confirmedReceipt, setConfirmedReceipt] = useState<{
     reference: string;
     programmeTitle: string;
+    teacherName: string;
     amount: number;
     currency: Currency;
     email: string;
@@ -181,6 +169,7 @@ export function RegisterPage() {
         setConfirmedReceipt({
           reference: data.reference,
           programmeTitle: data.details?.programmeTitle || "Online Music Programme",
+          teacherName: data.details?.teacherName ?? "",
           amount: data.amount ?? 0,
           currency: data.currency ?? currency,
           email: data.details?.email || email,
@@ -239,6 +228,58 @@ export function RegisterPage() {
   const schedule = selectedProgramme ? scheduleOf(selectedProgramme) : null;
   const perWeek = schedule?.sessionsPerWeek ?? 2;
 
+  const optionsQ = useQuery({
+    queryKey: ["teacher-options", selectedProgramme?.id, timezone, user?.id],
+    queryFn: () =>
+      apiFetch<{ teachers: TeacherOptionDto[] }>(
+        `/api/programmes/${selectedProgramme!.id}/teachers?tz=${encodeURIComponent(timezone)}`,
+      ),
+    enabled: Boolean(selectedProgramme) && !authLoading,
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: true,
+    staleTime: 0,
+  });
+  const teachers = useMemo<TeacherChoice[]>(
+    () =>
+      (optionsQ.data?.teachers ?? []).flatMap((o) => {
+        const t = bootstrap?.faculty.find((f) => f.id === o.id);
+        return t ? [{ ...t, ...o, reviewCount: t.reviews }] : [];
+      }),
+    [optionsQ.data, bootstrap],
+  );
+  // Until a teacher opens their calendar, the school matches students by hand
+  const choosesTeacher = teachers.length > 0;
+  const teacher = teachers.find((t) => t.id === teacherId);
+  const open = useMemo(
+    () =>
+      choosesTeacher
+        ? new Set(teacher ? teacher.open : teachers.flatMap((t) => t.open))
+        : undefined,
+    [choosesTeacher, teacher, teachers],
+  );
+  const timesReady = slots.hour !== null && slots.days.length === perWeek;
+
+  // Lets go of times that somebody else has taken, or that the chosen teacher does not have
+  useEffect(() => {
+    if (!open || optionsQ.isPlaceholderData) return;
+    setSlots((s) => {
+      const days = s.days.filter((d) => open.has(`${d}-${s.hour}`));
+      return days.length === s.days.length ? s : { hour: days.length ? s.hour : null, days };
+    });
+  }, [open, optionsQ.isPlaceholderData]);
+
+  const toStep = (id: string) =>
+    document.getElementById(id)?.scrollIntoView({
+      block: "start",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+
+  const chooseTeacher = (id: string) => {
+    setTeacherId(id);
+    const next = teachers.find((t) => t.id === id);
+    if (next && !(timesReady && isFreeAt(next.open, slots))) toStep("lesson-week");
+  };
+
   const selectProgramme = (id: string) => {
     setProgrammeId(id);
     const next = programmes.find((p) => p.id === id);
@@ -255,9 +296,25 @@ export function RegisterPage() {
     e.preventDefault();
     if (!selectedProgramme) return;
     if (slots.hour === null || slots.days.length !== perWeek) {
-      const left = perWeek - slots.days.length;
+      const left = perWeek - (slots.hour === null ? 0 : slots.days.length);
       toast.error(`Choose ${left} more lesson ${left === 1 ? "day" : "days"} on the timetable.`);
-      document.getElementById("lesson-week")?.scrollIntoView({ block: "center" });
+      toStep("lesson-week");
+      return;
+    }
+    if (!optionsQ.data) {
+      toast.error("We are still loading our teachers’ free times. Try again in a moment.");
+      void optionsQ.refetch();
+      return;
+    }
+    if (choosesTeacher && !teacher) {
+      toast.error("Choose a teacher.");
+      toStep("teachers");
+      return;
+    }
+    if (teacher && !user) {
+      // Everything chosen so far waits in the link
+      const back = registerLink(selectedProgramme.id, slots, timezone, teacher.id);
+      navigate(`/login?mode=register&next=${encodeURIComponent(back)}`);
       return;
     }
     setSubmitting(true);
@@ -278,6 +335,7 @@ export function RegisterPage() {
             ? `Student: ${childName.trim()}, age ${childAge}. Booked by a parent or guardian.\n${additionalInfo}`.trim()
             : additionalInfo,
           currency,
+          ...(teacher ? { teacherId: teacher.id } : {}),
         }),
       });
       setPendingReg(res);
@@ -288,6 +346,8 @@ export function RegisterPage() {
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not submit registration.");
+      // Somebody may have taken the times a moment ago
+      void optionsQ.refetch();
     } finally {
       setSubmitting(false);
     }
@@ -308,6 +368,7 @@ export function RegisterPage() {
         setConfirmedReceipt({
           reference: res.reference,
           programmeTitle: res.details?.programmeTitle || pendingReg.programmeTitle,
+          teacherName: res.details?.teacherName ?? "",
           amount: res.amount ?? pendingReg.amount,
           currency: res.currency ?? pendingReg.currency,
           email: res.details?.email || email,
@@ -334,17 +395,26 @@ export function RegisterPage() {
         <PageHero
           compact
           tone="pear"
-          title="Thank you. Now we find your teacher."
+          title={confirmedReceipt.teacherName ? "You are booked" : "Thank you. Now we find your teacher."}
           lead="Payment received."
         />
         <div className="wrap-page py-14 md:py-20">
         <div className="card max-w-3xl p-7 md:p-10 space-y-6">
           <p className="text-[15px] text-[var(--ink-muted)] leading-relaxed">
             Your registration for{" "}
-            <strong className="text-[var(--ink)]">{confirmedReceipt.programmeTitle}</strong> is paid.
-            We will email{" "}
-            <strong className="text-[var(--ink)]">{confirmedReceipt.email}</strong> once a teacher is
-            confirmed for your times, or suggest others if nobody is free.
+            <strong className="text-[var(--ink)]">{confirmedReceipt.programmeTitle}</strong> is paid.{" "}
+            {confirmedReceipt.teacherName ? (
+              <>
+                <strong className="text-[var(--ink)]">{confirmedReceipt.teacherName}</strong> has been
+                told, and your timetable is ready.
+              </>
+            ) : (
+              <>
+                We will email{" "}
+                <strong className="text-[var(--ink)]">{confirmedReceipt.email}</strong> once a teacher
+                is confirmed for your times, or suggest others if nobody is free.
+              </>
+            )}
           </p>
           <dl className="divide-y divide-[var(--line)] border-y border-[var(--line)] text-[15.5px]">
             <div className="py-3 flex justify-between gap-4">
@@ -361,7 +431,9 @@ export function RegisterPage() {
             </div>
             {confirmedReceipt.preferredDays && (
               <div className="py-3 flex justify-between gap-4">
-                <dt className="text-[var(--ink-muted)]">Times you asked for</dt>
+                <dt className="text-[var(--ink-muted)]">
+                  {confirmedReceipt.teacherName ? "Your lessons" : "Times you asked for"}
+                </dt>
                 <dd className="text-right text-[var(--ink)]">
                   {confirmedReceipt.preferredDays} at {confirmedReceipt.preferredTime} (
                   {confirmedReceipt.timezone})
@@ -395,7 +467,7 @@ export function RegisterPage() {
         compact
         tone="blue"
         title="Choose your lessons"
-        lead="Book for yourself or for a child. You pick the days and the time."
+        lead="Pick a course, your times and your teacher."
       />
       <div className="wrap-page py-14 md:py-20">
       {returnNotice ? (
@@ -574,22 +646,64 @@ export function RegisterPage() {
                     ariaLabel="Your time zone"
                     value={timezone}
                     onChange={setTimezone}
-                    options={timezoneOptions}
+                    options={zoneOptions}
                     searchable
                     searchPlaceholder="Search time zones…"
                   />
                 </Field>
               </div>
-              <div id="lesson-week">
+              <div id="lesson-week" className="scroll-mt-24 space-y-4">
+                {teacher && (
+                  <p className="flex flex-wrap items-center gap-x-4 text-[17px] font-semibold">
+                    Showing when {teacher.fullName} is free.
+                    <button type="button" className="textlink" onClick={() => setTeacherId("")}>
+                      Show every teacher
+                    </button>
+                  </p>
+                )}
                 <LessonWeekPicker
                   slots={slots}
                   onChange={setSlots}
                   perWeek={perWeek}
                   minutes={schedule?.allottedMinutes ?? 45}
+                  open={optionsQ.isLoading ? NONE_OPEN : open}
                 />
+                {optionsQ.isError && (
+                  <p role="alert" className="text-[16px]">
+                    We could not load our teachers’ free times.{" "}
+                    <button type="button" className="textlink" onClick={() => void optionsQ.refetch()}>
+                      Try again
+                    </button>
+                  </p>
+                )}
               </div>
             </section>
 
+            {optionsQ.isLoading ? (
+              <section className="space-y-6" aria-busy="true">
+                <h2 className="h-block">Choose your teacher</h2>
+                <div className="grid gap-5 xl:grid-cols-2 animate-pulse">
+                  {[0, 1].map((i) => (
+                    <div key={i} className="h-60 rounded-[20px] bg-[var(--surface-subtle)]" />
+                  ))}
+                </div>
+              </section>
+            ) : (
+              choosesTeacher && (
+                <section id="teachers" className="space-y-6 scroll-mt-24">
+                  <h2 className="h-block">Choose your teacher</h2>
+                  <TeacherPicker
+                    teachers={teachers}
+                    slots={slots}
+                    ready={timesReady}
+                    chosenId={teacherId}
+                    onChoose={chooseTeacher}
+                  />
+                </section>
+              )
+            )}
+
+            {(!choosesTeacher || user) && (
             <section className="space-y-6">
               <h2 className="h-block">Who are the lessons for?</h2>
               <div role="radiogroup" aria-label="Who are the lessons for?" className="flex flex-wrap gap-3">
@@ -695,6 +809,7 @@ export function RegisterPage() {
                 />
               </Field>
             </section>
+            )}
           </div>
 
           <aside className="paper tone-pear px-7 py-11 space-y-6 lg:sticky lg:top-24">
@@ -712,7 +827,15 @@ export function RegisterPage() {
                     currency,
                   )}
                 </p>
-                <p className="text-[16px]">{selectedProgramme.duration}</p>
+                <p className="text-[16px]">
+                  {selectedProgramme.duration}
+                  {teacher ? `, with ${teacher.fullName}` : ""}
+                </p>
+                {choosesTeacher && !teacher && timesReady && (
+                  <button type="button" className="textlink" onClick={() => toStep("teachers")}>
+                    Now choose your teacher
+                  </button>
+                )}
               </div>
             )}
 
@@ -747,11 +870,19 @@ export function RegisterPage() {
               disabled={submitting || !selectedProgramme}
               className="btn-primary w-full"
             >
-              {submitting ? "Saving Registration…" : "Proceed to Payment"}
+              {submitting
+                ? "Saving…"
+                : choosesTeacher && !user
+                  ? "Create an account to book"
+                  : "Go to payment"}
             </button>
 
             <p className="text-[15px]">
-              After you pay, we confirm these times with a teacher or suggest others.
+              {!choosesTeacher
+                ? "After you pay, we confirm these times with a teacher or suggest others."
+                : user
+                  ? "We keep these times for you for an hour while you pay."
+                  : "Your choices will still be here afterwards."}
             </p>
           </aside>
         </form>

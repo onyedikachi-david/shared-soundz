@@ -16,6 +16,7 @@ import { HomePage } from "./pages/HomePage.tsx";
 import { LoginPage } from "./pages/LoginPage.tsx";
 import { RegisterPage } from "./pages/RegisterPage.tsx";
 import { StorePage } from "./pages/StorePage.tsx";
+import { TeachPage } from "./pages/TeachPage.tsx";
 
 const ROUTE_TITLES: Record<string, string> = {
   "/": "Shared Soundz Musical Consult — Online Piano & Violin Lessons",
@@ -28,6 +29,7 @@ const ROUTE_TITLES: Record<string, string> = {
   "/contact": "Contact & FAQs — Shared Soundz Musical Consult",
   "/login": "Sign In — Shared Soundz Musical Consult",
   "/account": "Student Studio — Shared Soundz Musical Consult",
+  "/teach": "Teacher Dashboard — Shared Soundz Musical Consult",
   "/admin": "Administration — Shared Soundz Musical Consult",
 };
 
@@ -88,6 +90,7 @@ export function App() {
   else if (clean === "/contact") page = <ContactPage />;
   else if (clean === "/login") page = <LoginPage />;
   else if (clean === "/account") page = <AccountPage />;
+  else if (clean === "/teach") page = <TeachPage />;
   else if (clean === "/admin") page = <AdminDashboardPage />;
 
   return (

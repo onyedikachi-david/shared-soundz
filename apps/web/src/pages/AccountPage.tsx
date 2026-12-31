@@ -16,15 +16,17 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatMoney, type Currency } from "@shared-soundz/core";
-import { AppLink, BrandMark, ConservatoryImage } from "@/components/StudioPrimitives.tsx";
+import { AppLink, ConservatoryImage } from "@/components/StudioPrimitives.tsx";
 import { PageHero } from "@/components/Paper.tsx";
 import { ChangePasswordCard } from "@/components/ChangePasswordCard.tsx";
 import { LessonMoveForm } from "@/components/LessonMoveForm.tsx";
 import { LessonTimesPicker } from "@/components/LessonTimesPicker.tsx";
+import { PortalHeader } from "@/components/PortalHeader.tsx";
 import { Select } from "@/components/Select.tsx";
+import { TeacherReviewCard } from "@/components/TeacherReviewCard.tsx";
 import { rememberVerificationToken, VerifyEmailBanner } from "@/components/VerifyEmailBanner.tsx";
 import { apiFetch } from "@/lib/api.ts";
-import { useApp } from "@/lib/context.tsx";
+import { homeFor, useApp } from "@/lib/context.tsx";
 import {
   formatDays,
   formatInstant,
@@ -91,8 +93,10 @@ interface AccountRegistrationDto {
     fullName: string;
     qualifications: string;
     country: string;
+    photoUrl: string;
   } | null;
   sessions: LessonSessionDto[];
+  review: { rating: number; comment: string } | null;
 }
 
 interface AccountOverview {
@@ -172,7 +176,7 @@ function fmtTimeRange(startIso: string, endIso: string, timeZone?: string) {
 }
 
 export function AccountPage() {
-  const { user, authLoading, logout } = useApp();
+  const { user, authLoading } = useApp();
   const qc = useQueryClient();
 
   const [selectedRegId, setSelectedRegId] = useState<string | null>(null);
@@ -244,6 +248,11 @@ export function AccountPage() {
       null
     );
   }, [sessions]);
+
+  // Lessons that are over but were never ticked hold up the teacher's pay
+  const untickedPast = sessions.filter(
+    (s) => !s.studentMarkedDone && Date.parse(s.scheduledEnd) < Date.now(),
+  );
 
   const finished =
     activeReg?.enrolmentStatus === "completed" ||
@@ -354,7 +363,7 @@ export function AccountPage() {
           body: JSON.stringify({ reference: res.reference }),
         });
       }
-      toast.success("Payment received. We are checking your times.");
+      toast.success("Payment received.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not open the payment page.");
     }
@@ -531,36 +540,16 @@ export function AccountPage() {
 
   return (
     <div className="min-h-svh bg-[var(--canvas)] text-[var(--ink)]">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-full focus:bg-[var(--stage)] focus:px-4 focus:py-2.5 focus:text-[14.5px] focus:font-medium focus:text-white"
-      >
-        Skip to main content
-      </a>
-
-      <header className="sticky top-0 z-40 bg-[var(--pear)]">
-        <div className="wrap-page h-16 flex items-center justify-between gap-3">
-          <AppLink to="/" className="inline-flex items-center gap-2.5 min-w-0">
-            <BrandMark size={28} />
-            <span className="hidden sm:inline font-editorial text-[24px] whitespace-nowrap">
-              Shared Soundz
-            </span>
+      <PortalHeader label="Account">
+        <AppLink to="/store" className="textlink">
+          Store
+        </AppLink>
+        {user.role !== "student" && (
+          <AppLink to={homeFor(user.role)} className="textlink">
+            {user.role === "admin" ? "Admin" : "Teaching"}
           </AppLink>
-          <nav aria-label="Account" className="flex items-center gap-x-4 sm:gap-x-6 text-[16px]">
-            <AppLink to="/store" className="textlink">
-              Store
-            </AppLink>
-            {user.role === "admin" && (
-              <AppLink to="/admin" className="textlink">
-                Admin
-              </AppLink>
-            )}
-            <button type="button" onClick={() => void logout()} className="textlink whitespace-nowrap">
-              Sign out
-            </button>
-          </nav>
-        </div>
-      </header>
+        )}
+      </PortalHeader>
 
       <main id="main-content">
         <section className="phero tone-blue">
@@ -677,8 +666,9 @@ export function AccountPage() {
                   {formatMoney(activeReg.amount, activeReg.currency as Currency)}
                 </p>
                 <p className="text-[17px]">
-                  You asked for {activeReg.preferredDays} at {activeReg.preferredTime}. We look for a
-                  teacher once you have paid.
+                  {activeReg.assignedTeacher
+                    ? `${activeReg.preferredDays} at ${activeReg.preferredTime} with ${activeReg.assignedTeacher.fullName}. The times are yours once you have paid.`
+                    : `You asked for ${activeReg.preferredDays} at ${activeReg.preferredTime}. We look for a teacher once you have paid.`}
                 </p>
                 <button
                   type="button"
@@ -766,6 +756,33 @@ export function AccountPage() {
 
         <div className="wrap-page py-12 md:py-16 space-y-10">
         <VerifyEmailBanner />
+
+        {untickedPast[0] && (
+          <section className="card p-6 sm:px-8 flex flex-wrap items-center justify-between gap-5">
+            <div className="space-y-1">
+              <h2 className="text-[20px] font-semibold">
+                Did lesson {untickedPast[0].sessionNumber} happen?
+              </h2>
+              <p className="text-[16px]">
+                {formatInstant(untickedPast[0].scheduledStart, lessonZone ?? SCHOOL_TIMEZONE)}.
+                Teachers are paid for the lessons you confirm.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-5">
+              <button
+                type="button"
+                disabled={togglingId !== null}
+                onClick={() => void handleToggleDone(untickedPast[0]!)}
+                className="btn-primary"
+              >
+                Yes, it happened
+              </button>
+              <AppLink to="/contact" className="textlink">
+                No, tell us
+              </AppLink>
+            </div>
+          </section>
+        )}
 
         {/* 2. Error / Loading / Main Workspace */}
         {isError ? (
@@ -960,6 +977,7 @@ export function AccountPage() {
                                   </button>
                                 </>
                               )}
+                              {(done || start.getTime() <= Date.now()) && (
                               <button
                                 type="button"
                                 disabled={togglingId === session.id}
@@ -970,6 +988,7 @@ export function AccountPage() {
                               >
                                 {done ? "Done. Undo?" : "Mark as done"}
                               </button>
+                              )}
                               {!done && start.getTime() > Date.now() && movingId !== session.id && (
                                 <button
                                   type="button"
@@ -1082,18 +1101,13 @@ export function AccountPage() {
               )}
 
               {activeReg?.assignedTeacher && !timesOpen && !cancelled && (
-                <section className="card p-5 space-y-2">
-                  <div className="text-[14px] font-medium text-[var(--brass)]">Your teacher</div>
-                  <div className="font-editorial text-[24px] leading-tight text-[var(--ink)]">
-                    {activeReg.assignedTeacher.fullName}
-                  </div>
-                  <p className="text-[14.5px] text-[var(--ink-2)] leading-relaxed">
-                    {activeReg.assignedTeacher.qualifications}
-                  </p>
-                  <div className="text-[14px] text-[var(--ink-muted)]">
-                    {activeReg.assignedTeacher.country}
-                  </div>
-                </section>
+                <TeacherReviewCard
+                  key={activeReg.id}
+                  registrationId={activeReg.id}
+                  teacher={activeReg.assignedTeacher}
+                  review={activeReg.review}
+                  canReview={completedCount > 0}
+                />
               )}
 
               <section className="card p-5 space-y-3.5">

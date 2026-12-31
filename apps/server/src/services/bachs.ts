@@ -151,7 +151,8 @@ async function bachsResponseError(response: Response): Promise<BachsApiError> {
     response.status,
     response.status === 429 ||
       response.status >= 500 ||
-      providerCode === "IDEMPOTENCY_IN_PROGRESS",
+      providerCode === "IDEMPOTENCY_IN_PROGRESS" ||
+      providerCode === "account_write_in_progress",
     providerCode,
   );
 }
@@ -160,6 +161,43 @@ export function getBachsBaseUrl(apiKey: string): string {
   return apiKey.startsWith("sk_live_")
     ? "https://api.bachs.io"
     : "https://sandbox-api.bachs.io";
+}
+
+export type BachsApi = ReturnType<typeof createBachsApi>;
+
+/** Plain calls to Bachs. `account` acts as one of the school's sub accounts. */
+export function createBachsApi(input: { apiKey: string; fetch?: BachsFetch }) {
+  const fetchFn = input.fetch ?? globalThis.fetch;
+  const baseUrl = getBachsBaseUrl(input.apiKey);
+  return {
+    isLiveKey: input.apiKey.startsWith("sk_live_"),
+    async request(
+      method: "GET" | "POST",
+      path: string,
+      options: { account?: string; body?: unknown; idempotencyKey?: string } = {},
+    ): Promise<Record<string, unknown>> {
+      let response: Response;
+      try {
+        response = await fetchFn(`${baseUrl}${path}`, {
+          method,
+          headers: {
+            authorization: `Bearer ${input.apiKey}`,
+            ...(options.body === undefined ? {} : { "content-type": "application/json" }),
+            ...(options.account ? { "x-account-id": options.account } : {}),
+            ...(options.idempotencyKey ? { "idempotency-key": options.idempotencyKey } : {}),
+          },
+          ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+          signal: AbortSignal.timeout(10_000),
+        });
+      } catch {
+        throw new BachsApiError(null, true, "network_error");
+      }
+      if (!response.ok) throw await bachsResponseError(response);
+      const payload: unknown = await response.json().catch(() => undefined);
+      if (!isRecord(payload)) throw new BachsApiError(response.status, true, "invalid_response");
+      return payload;
+    },
+  };
 }
 
 export function createBachsCheckoutGateway(input: {

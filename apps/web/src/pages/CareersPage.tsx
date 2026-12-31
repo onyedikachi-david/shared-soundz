@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, FileText, Mic, MicOff, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Collage, PageHero } from "@/components/Paper.tsx";
-import { IconSwap } from "@/components/StudioPrimitives.tsx";
+import { AppLink, IconSwap } from "@/components/StudioPrimitives.tsx";
 import { apiFetch } from "@/lib/api.ts";
 
 const ROLE_NOTES = [
@@ -18,7 +18,7 @@ const ROLE_NOTES = [
     title: "How it works",
     items: [
       "Paid per lesson, monthly, in naira or dollars",
-      "Students request their lesson days and times; tell us which you can take",
+      "You choose your hours, and families book you inside them",
       "Part-time or full-time, with billing handled for you",
     ],
   },
@@ -33,9 +33,9 @@ const ROLE_NOTES = [
   {
     title: "What happens next",
     items: [
-      "Send the form below and get an email straight away",
-      "If you are shortlisted, teach a 20-minute demo lesson",
-      "Meet your first students",
+      "Create a teacher account and fill in your profile and times",
+      "We check it and email you",
+      "Families book you, and you withdraw your pay each month",
     ],
   },
 ];
@@ -176,9 +176,14 @@ export function CareersPage() {
         title="Teach from your own front room"
         lead="We hire piano, violin and music theory teachers to give live lessons online."
         actions={
-          <a href="#apply" className="btn-primary">
-            Apply to teach
-          </a>
+          <>
+            <AppLink to="/login?mode=register&as=teacher" className="btn-primary">
+              Create a teacher account
+            </AppLink>
+            <a href="#apply" className="textlink">
+              Or send us your CV
+            </a>
+          </>
         }
         aside={
           <Collage

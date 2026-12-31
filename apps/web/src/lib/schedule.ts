@@ -59,6 +59,22 @@ export function isTimezone(tz: string): boolean {
   }
 }
 
+/** Every time zone for a menu, common ones first. */
+export function timezoneOptions(current: string) {
+  let all: string[] = [];
+  try {
+    all = Intl.supportedValuesOf("timeZone");
+  } catch {
+    // Older browsers only get the common ones
+  }
+  // Browsers can report a zone that is missing from their own list, such as "UTC"
+  return [...new Set([current, ...PRIORITY_TIMEZONES, ...all])].map((tz) => ({
+    value: tz,
+    label: tz,
+    keywords: tz.replace(/[_/]/g, " "),
+  }));
+}
+
 export function scheduleOf(p: Pick<ProgrammeDto, "duration" | "lessonFrequency">) {
   return parseProgrammeSchedule(p.duration, p.lessonFrequency);
 }
@@ -117,6 +133,10 @@ export function pressSlot(slots: LessonSlots, day: number, hour: number, perWeek
   const days = slots.days.includes(day) ? slots.days : [...slots.days, day];
   return { hour, days: days.slice(-perWeek) };
 }
+
+/** Whether a teacher has every chosen day open at the chosen time. */
+export const isFreeAt = (open: string[], slots: LessonSlots): boolean =>
+  slots.hour !== null && slots.days.every((d) => open.includes(`${d}-${slots.hour}`));
 
 /** Trims or tops up the chosen days to match a programme's lessons per week. */
 export function fitDays(days: number[], perWeek: number): number[] {
@@ -214,10 +234,16 @@ export function timeInLagos(
   return `${clock} the ${lagos.getTime() > wanted ? "next" : "previous"} day`;
 }
 
-export function registerLink(programmeId: string, slots: LessonSlots, timeZone: string): string {
+export function registerLink(
+  programmeId: string,
+  slots: LessonSlots,
+  timeZone: string,
+  teacherId = "",
+): string {
   const q = new URLSearchParams({ programme: programmeId, tz: timeZone });
   if (slots.days.length) q.set("days", inWeekOrder(slots.days).join("-"));
   if (slots.hour !== null) q.set("time", String(slots.hour));
+  if (teacherId) q.set("teacher", teacherId);
   return `/academy/register?${q}`;
 }
 

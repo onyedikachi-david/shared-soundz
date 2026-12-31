@@ -119,7 +119,7 @@ export function formatMoney(amount: number, currency: Currency): string {
   }).format(amount)}`;
 }
 
-export function generatePaymentReference(prefix: "ACAD" | "STOR"): string {
+export function generatePaymentReference(prefix: "ACAD" | "STOR" | "PAY"): string {
   const ts = Date.now().toString(36).toUpperCase();
   const rand = Math.random().toString(36).slice(2, 7).toUpperCase();
   return `SSMC-${prefix}-${ts}-${rand}`;
@@ -149,4 +149,17 @@ export function parseProgrammeSchedule(duration: string, lessonFrequency: string
     allottedMinutes,
     totalSessions: weeks * sessionsPerWeek,
   };
+}
+
+/** Hours of the day a lesson can start, 6am to 10pm. */
+export const FIRST_LESSON_HOUR = 6;
+export const LAST_LESSON_HOUR = 22;
+
+/** The school's share of a course until the admin sets another. */
+export const DEFAULT_PLATFORM_PERCENT = 20;
+
+/** Reads a stored percentage, falling back when it was never set or makes no sense. */
+export function platformPercentFrom(raw: string | undefined): number {
+  const n = Number(raw);
+  return raw?.trim() && Number.isInteger(n) && n >= 0 && n <= 90 ? n : DEFAULT_PLATFORM_PERCENT;
 }

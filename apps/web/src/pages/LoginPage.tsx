@@ -4,11 +4,18 @@ import { toast } from "sonner";
 import { BRAND } from "@shared-soundz/core";
 import { IconSwap } from "@/components/StudioPrimitives.tsx";
 import { apiFetch, type UserDto } from "@/lib/api.ts";
-import { useApp } from "@/lib/context.tsx";
+import { homeFor, useApp } from "@/lib/context.tsx";
+import { detectTimezone } from "@/lib/schedule.ts";
 
 export function LoginPage() {
   const { navigate, refetchUser, bootstrap } = useApp();
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [query] = useState(() => new URLSearchParams(window.location.search));
+  const [mode, setMode] = useState<"login" | "register">(
+    query.get("mode") === "register" ? "register" : "login",
+  );
+  const [teaches, setTeaches] = useState(query.get("as") === "teacher");
+  // Only ever back to a page of this site
+  const next = /^\/(?![/\\])/.test(query.get("next") ?? "") ? query.get("next")! : "";
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -42,7 +49,15 @@ export function LoginPage() {
     try {
       const endpoint = mode === "login" ? "/api/auth/login" : "/api/auth/register";
       const payload =
-        mode === "login" ? { email, password } : { name, email, password, phone, country };
+        mode === "login" ? { email, password } : {
+              name,
+              email,
+              password,
+              phone,
+              country,
+              timezone: detectTimezone(),
+              role: teaches ? "teacher" : "student",
+            };
 
       const res = await apiFetch<{ user: UserDto }>(endpoint, {
         method: "POST",
@@ -51,7 +66,10 @@ export function LoginPage() {
 
       refetchUser();
       toast.success(`Welcome${mode === "login" ? " back" : ""}, ${res.user.name}.`);
-      navigate(res.user.role === "admin" ? "/admin" : "/account");
+      const { role } = res.user;
+      if (role === "student" && next) navigate(next);
+      else if (role === "student" && isRegister) navigate("/academy/register");
+      else navigate(homeFor(role));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Could not sign in. Please try again.");
     } finally {
@@ -66,7 +84,9 @@ export function LoginPage() {
           <h1 className="h-name max-w-[9ch]">{isRegister ? "Take a seat" : "Welcome back"}</h1>
           <p className="max-w-[34ch] text-[19px] font-medium leading-snug">
             {isRegister
-              ? "One account for lessons and orders. Parents can use it for a child."
+              ? teaches
+                ? "Set your own times, meet your students online and withdraw your pay each month."
+                : "Choose a teacher and times next. Parents can book for a child."
               : "Your lessons, your link to join and your orders are where you left them."}
           </p>
         </div>
@@ -122,6 +142,23 @@ export function LoginPage() {
               onSubmit={(e) => void handleSubmit(e)}
               className="space-y-4"
             >
+              {isRegister && (
+                <div role="radiogroup" aria-label="I want to" className="grid grid-cols-2 gap-3">
+                  {[false, true].map((teach) => (
+                    <button
+                      key={String(teach)}
+                      type="button"
+                      role="radio"
+                      aria-checked={teaches === teach}
+                      onClick={() => setTeaches(teach)}
+                      className="pick !px-3"
+                    >
+                      {teach ? "I teach" : "I want lessons"}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {isRegister && (
                 <label className="block space-y-1.5">
                   <span className="block text-[14.5px] font-medium text-[var(--ink)]">Full name</span>

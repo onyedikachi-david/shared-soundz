@@ -294,7 +294,92 @@ export function* schemaSteps(): Generator<string, void, Columns> {
     `;
   }
 
+  if (!regCols.some((c) => c.name === "hold_until")) {
+    yield "ALTER TABLE registrations ADD COLUMN hold_until TEXT NOT NULL DEFAULT ''";
+  }
+  if (!regCols.some((c) => c.name === "platform_percent")) {
+    yield "ALTER TABLE registrations ADD COLUMN platform_percent INTEGER";
+  }
+
+  const teacherCols = yield "PRAGMA table_info(teachers)";
+  for (const [name, type] of [
+    ["user_id", "TEXT"],
+    ["review_status", "TEXT NOT NULL DEFAULT 'approved'"],
+    ["photo_url", "TEXT NOT NULL DEFAULT ''"],
+    ["portfolio_url", "TEXT NOT NULL DEFAULT ''"],
+    ["meeting_url", "TEXT NOT NULL DEFAULT ''"],
+    ["timezone", "TEXT NOT NULL DEFAULT 'Africa/Lagos'"],
+    ["availability", "TEXT NOT NULL DEFAULT '[]'"],
+    ["bank_name", "TEXT NOT NULL DEFAULT ''"],
+    ["bank_code", "TEXT NOT NULL DEFAULT ''"],
+    ["account_number", "TEXT NOT NULL DEFAULT ''"],
+    ["account_name", "TEXT NOT NULL DEFAULT ''"],
+    ["instruments", "TEXT NOT NULL DEFAULT '[]'"],
+    ["payout_account", "TEXT NOT NULL DEFAULT ''"],
+  ] as const) {
+    if (!teacherCols.some((c) => c.name === name)) {
+      yield `ALTER TABLE teachers ADD COLUMN ${name} ${type}`;
+    }
+  }
+  yield `
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_teachers_user ON teachers (user_id);
+
+    CREATE TABLE IF NOT EXISTS teacher_reviews (
+      registration_id TEXT PRIMARY KEY REFERENCES registrations(id) ON DELETE CASCADE,
+      teacher_id TEXT NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
+      rating INTEGER NOT NULL,
+      comment TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS teacher_notices (
+      id TEXT PRIMARY KEY,
+      teacher_id TEXT NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
+      message TEXT NOT NULL,
+      read_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS payouts (
+      id TEXT PRIMARY KEY,
+      reference TEXT NOT NULL UNIQUE,
+      teacher_id TEXT NOT NULL REFERENCES teachers(id),
+      month TEXT NOT NULL,
+      currency TEXT NOT NULL,
+      lessons INTEGER NOT NULL,
+      gross INTEGER NOT NULL,
+      fee INTEGER NOT NULL,
+      amount INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'requested',
+      bank_name TEXT NOT NULL,
+      bank_code TEXT NOT NULL DEFAULT '',
+      account_number TEXT NOT NULL,
+      account_name TEXT NOT NULL,
+      provider_id TEXT NOT NULL DEFAULT '',
+      transfer_id TEXT NOT NULL DEFAULT '',
+      attempt INTEGER NOT NULL DEFAULT 0,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (teacher_id, month, currency)
+    );
+  `;
+
   const lessonCols = yield "PRAGMA table_info(lesson_sessions)";
+  if (!lessonCols.some((c) => c.name === "reminded_at")) {
+    yield "ALTER TABLE lesson_sessions ADD COLUMN reminded_at TEXT";
+  }
+  if (!lessonCols.some((c) => c.name === "teacher_id")) {
+    yield `
+      BEGIN;
+      ALTER TABLE lesson_sessions ADD COLUMN teacher_id TEXT;
+      UPDATE lesson_sessions SET teacher_id = (
+        SELECT assigned_teacher_id FROM registrations WHERE id = lesson_sessions.registration_id
+      );
+      COMMIT;
+    `;
+  }
+  yield "CREATE INDEX IF NOT EXISTS idx_lesson_sessions_teacher ON lesson_sessions (teacher_id, scheduled_start)";
   for (const name of ["original_start", "requested_start", "move_note"]) {
     if (!lessonCols.some((c) => c.name === name)) {
       yield `ALTER TABLE lesson_sessions ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`;

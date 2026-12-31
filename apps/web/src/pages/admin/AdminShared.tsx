@@ -77,6 +77,20 @@ export interface AdminTeacherDto {
   country: string;
   instrumentSpecialisation: string;
   active: boolean;
+  phone: string;
+  qualifications: string;
+  biography: string;
+  instruments: string[];
+  photoUrl: string;
+  portfolioUrl: string;
+  reviewStatus: "draft" | "submitted" | "approved";
+  missing: string[];
+  bookable: boolean;
+  /** Null when no account is linked to the profile yet. */
+  emailConfirmed: boolean | null;
+  rating: number | null;
+  reviews: number;
+  students: number;
 }
 
 export interface AdminPaymentDto {
@@ -163,7 +177,7 @@ export function StatusPill({ value }: { value: string }) {
   } else if (["failed", "rejected", "cancelled", "refunded"].includes(v)) {
     tone = "bg-[var(--status-danger-soft)] text-[var(--status-danger)]";
   } else if (
-    ["pending", "awaiting_payment", "submitted", "under_review", "shortlisted", "processing", "shipped", "new"].includes(
+    ["to approve", "pending", "awaiting_payment", "submitted", "under_review", "shortlisted", "processing", "shipped", "new"].includes(
       v,
     )
   ) {

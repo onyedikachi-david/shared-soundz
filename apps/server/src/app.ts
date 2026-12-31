@@ -1,6 +1,6 @@
 import { cors } from "@elysia/cors";
 import { openapi } from "@elysia/openapi";
-import { and, asc, desc, eq, gt, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, ne, or } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import {
   answerFromKnowledgeBase,
@@ -23,12 +23,14 @@ import {
   passwordMatches,
   payments,
   paymentWebhookEvents,
+  payouts,
   products,
   programmes,
   registrations,
   sessions,
   siteSettings,
   teacherApplications,
+  teacherReviews,
   teachers,
   users,
   type SharedSoundzDb,
@@ -57,7 +59,23 @@ import {
   moveLesson,
   parseNewStart,
 } from "./services/lesson-moves.ts";
-import { findTeacherClash, lessonTimesError, sameTimes } from "./services/lesson-times.ts";
+import {
+  isWithdrawn,
+  monthOf,
+  PLATFORM_PERCENT_KEY,
+  platformPercent,
+  teacherStatements,
+} from "./services/earnings.ts";
+import {
+  busyTimes,
+  findTeacherClash,
+  HOLD_MS,
+  lessonTimesError,
+  openSlots,
+  releaseHolds,
+  sameTimes,
+  slotsOf,
+} from "./services/lesson-times.ts";
 import {
   ensureSessionsForRegistration,
   isValidTimeZone,
@@ -70,8 +88,19 @@ import {
   PaymentsUnavailableError,
   type BachsRuntimeConfig,
 } from "./services/payments.ts";
+import { createPayoutService } from "./services/payouts.ts";
 import { createRateLimiter, resolveClientIp } from "./services/rate-limit.ts";
+import {
+  instrumentsOf,
+  isBookable,
+  latestReviews,
+  missingFromProfile,
+  ratings,
+  reassignLessons,
+  tellTeacher,
+} from "./services/teachers.ts";
 import { saveUploadedFile, type FileStore } from "./services/uploads.ts";
+import { teacherRoutes } from "./teacher-routes.ts";
 
 function parseJsonArray(raw: string): string[] {
   try {
@@ -141,6 +170,11 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
     allowSandbox: !production || process.env.ALLOW_SANDBOX_PAYMENTS === "true",
     ...options.bachs,
   });
+  const payoutService = createPayoutService({
+    db,
+    appUrl: (process.env.APP_URL ?? "http://localhost:5173").replace(/\/+$/, ""),
+    getApi: paymentService.getApi,
+  });
   const loginLimiter = createRateLimiter(db, { name: "login", max: 8, windowMs: 15 * 60_000 });
   const verificationEmailLimiter = createRateLimiter(db, { name: "verify-email", max: 3, windowMs: 15 * 60_000 });
   const trustProxy =
@@ -206,7 +240,40 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
       .where(and(eq(registrations.id, reg.id), ne(registrations.scheduleStatus, "approved")))
       .returning({ id: registrations.id });
     if (claimed.length === 0) return { error: "These lesson times are already approved." };
-    return { lessons: await ensureSessionsForRegistration(db, agreed, prog) };
+    const lessons = await ensureSessionsForRegistration(db, agreed, prog, teacher.meetingUrl);
+    const first = lessons[0];
+    await tellTeacher(db, teacher.id, {
+      appUrl,
+      subject: `New student: ${reg.fullName}`,
+      message: `${reg.fullName} booked you for ${reg.tier} ${reg.instrument}, ${times.days} at ${times.time} (${reg.timezone}).`,
+      details: first && `First lesson: ${formatLessonTime(first.scheduledStart, teacher.timezone)}`,
+    });
+    return { lessons };
+  };
+
+  const newBookingError = "Those times have just been taken. Please choose others.";
+
+  /** Books the teacher and times chosen before paying. False when the school has to step in. */
+  const bookChosenTeacher = async (reg: typeof registrations.$inferSelect): Promise<boolean> => {
+    if (!reg.assignedTeacherId || reg.scheduleStatus !== "requested") return false;
+    // A late payment can arrive after the hold ended, so take it again before looking for a clash
+    await db
+      .update(registrations)
+      .set({ holdUntil: new Date(Date.now() + HOLD_MS).toISOString() })
+      .where(eq(registrations.id, reg.id));
+    try {
+      const [teacher] = await db
+        .select()
+        .from(teachers)
+        .where(eq(teachers.id, reg.assignedTeacherId))
+        .limit(1);
+      const found = await findEnrolment(reg.id);
+      if (!teacher || !isBookable(teacher) || !found) return false;
+      const times = { days: reg.preferredDays, time: reg.preferredTime };
+      return "lessons" in (await approveLessonTimes(found.reg, found.prog, teacher, times));
+    } finally {
+      await db.update(registrations).set({ holdUntil: "" }).where(eq(registrations.id, reg.id));
+    }
   };
 
   const clashMessage = (teacherName: string, clash: { studentName: string; start: string }) =>
@@ -268,7 +335,12 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
             .limit(1)
         : [];
       const prog = progRows[0];
+      const [teacher] =
+        reg?.assignedTeacherId && reg.scheduleStatus === "approved"
+          ? await db.select().from(teachers).where(eq(teachers.id, reg.assignedTeacherId)).limit(1)
+          : [];
       return {
+        teacherName: teacher?.fullName ?? "",
         email: payment.customerEmail,
         programmeTitle: prog?.title ?? `${reg?.instrument ?? ""} ${reg?.tier ?? ""}`.trim(),
         preferredDays: reg?.preferredDays ?? "",
@@ -350,6 +422,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
         .set({
           paymentStatus: "paid",
           enrolmentStatus: "confirmed",
+          platformPercent: await platformPercent(db),
           updatedAt: now,
         })
         .where(eq(registrations.id, payment.entityId));
@@ -360,18 +433,22 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
         .where(eq(registrations.id, payment.entityId))
         .limit(1);
       const reg = regRows[0];
+      const booked = reg ? await bookChosenTeacher(reg) : false;
+      const nextStep = booked
+        ? "Your teacher and lesson times are booked."
+        : "We are now matching you with a teacher who is free at those times. We will email you once they are confirmed, or suggest other times if they are not possible.";
 
       await sendAndLogEmail(db, {
         recipient: payment.customerEmail,
         subject: `Payment Received — Shared Soundz Musical Consult (${payment.reference})`,
-        body: `Hello ${payment.customerName},\n\nYour online music lesson registration and payment of ${formattedAmount} have been received.\n\nTransaction Reference: ${payment.reference}\nInstrument: ${reg?.instrument ?? ""}\nProgramme: ${reg?.tier ?? ""}\nLesson times you asked for: ${reg?.preferredDays ?? ""} (${reg?.preferredTime ?? ""}, ${reg?.timezone ?? ""})\n\nWe are now matching you with a teacher who is free at those times. We will email you once they are confirmed, or suggest other times if they are not possible.\n\nYou can follow this at ${appUrl}/account by signing in, or creating an account, with this email address.\n\nWarm regards,\nShared Soundz Musical Consult — Enriching lives with soundz`,
+        body: `Hello ${payment.customerName},\n\nYour online music lesson registration and payment of ${formattedAmount} have been received.\n\nTransaction Reference: ${payment.reference}\nInstrument: ${reg?.instrument ?? ""}\nProgramme: ${reg?.tier ?? ""}\nLesson times: ${reg?.preferredDays ?? ""} (${reg?.preferredTime ?? ""}, ${reg?.timezone ?? ""})\n\n${nextStep}\n\nSee your timetable at ${appUrl}/account.\n\nWarm regards,\nShared Soundz Musical Consult — Enriching lives with soundz`,
         kind: "registration_confirmed",
       });
 
       await sendAndLogEmail(db, {
         recipient: adminEmail,
         subject: `New Paid Student Registration: ${payment.customerName} (${payment.reference})`,
-        body: `A new student enrolment has been paid. Approve the lesson times, or suggest others, at ${appUrl}/admin under Online Academy, Enrolments.\n\nStudent: ${payment.customerName} (${payment.customerEmail})\nInstrument: ${reg?.instrument ?? ""} — ${reg?.tier ?? ""}\nAmount: ${formattedAmount}\nReference: ${payment.reference}\nLesson times requested: ${reg?.preferredDays ?? ""} at ${reg?.preferredTime ?? ""}\nCountry / Timezone: ${reg?.country ?? ""} / ${reg?.timezone ?? ""}`,
+        body: `A new student enrolment has been paid. ${booked ? "The teacher and lesson times they chose are booked, so there is nothing to do." : `Approve the lesson times, or suggest others, at ${appUrl}/admin under Online Academy, Enrolments.`}\n\nStudent: ${payment.customerName} (${payment.customerEmail})\nInstrument: ${reg?.instrument ?? ""} — ${reg?.tier ?? ""}\nAmount: ${formattedAmount}\nReference: ${payment.reference}\nLesson times requested: ${reg?.preferredDays ?? ""} at ${reg?.preferredTime ?? ""}\nCountry / Timezone: ${reg?.country ?? ""} / ${reg?.timezone ?? ""}`,
         kind: "admin_new_registration",
       });
     } else if (payment.kind === "order") {
@@ -490,8 +567,10 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
         phone: t.Optional(t.String()),
         country: t.Optional(t.String()),
         timezone: t.Optional(t.String()),
+        role: t.Optional(t.Union([t.Literal("student"), t.Literal("teacher")])),
       }),
     }, async ({ body, cookie, status }) => {
+      const role = body.role ?? "student";
       const email = body.email.trim().toLowerCase();
       const existing = await db
         .select({ id: users.id })
@@ -512,7 +591,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
         name: body.name.trim(),
         email,
         passwordHash,
-        role: "student",
+        role,
         phone: body.phone?.trim() ?? "",
         country: body.country?.trim() ?? "",
         timezone,
@@ -527,7 +606,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           id,
           name: body.name.trim(),
           email,
-          role: "student",
+          role,
           phone: body.phone?.trim() ?? "",
           country: body.country?.trim() ?? "",
           timezone,
@@ -661,7 +740,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
     // PUBLIC BOOTSTRAP, ACADEMY, STORE, CAREERS, CONTACT & AI ASSISTANT
     // -------------------------------------------------------------------------
     .get("/api/bootstrap", async () => {
-      const [settings, progRows, prodRows, faqRows, teacherRows] = await Promise.all([
+      const [allSettings, progRows, prodRows, faqRows, teacherRows, rated] = await Promise.all([
         getSettingsMap(db),
         db
           .select()
@@ -678,8 +757,14 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           .from(faqs)
           .where(eq(faqs.active, true))
           .orderBy(asc(faqs.sortOrder)),
-        db.select().from(teachers).where(eq(teachers.active, true)),
+        db
+          .select()
+          .from(teachers)
+          .where(and(eq(teachers.active, true), eq(teachers.reviewStatus, "approved"))),
+        ratings(db),
       ]);
+      const { [PLATFORM_PERCENT_KEY]: _private, ...settings } = allSettings;
+      const known = [...new Set(progRows.map((p) => p.instrument.toLowerCase()))];
 
       return {
         settings,
@@ -695,6 +780,12 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           instrumentSpecialisation: tr.instrumentSpecialisation,
           qualifications: tr.qualifications,
           biography: tr.biography,
+          instruments: instrumentsOf(tr, known),
+          photoUrl: tr.photoUrl,
+          portfolioUrl: tr.portfolioUrl,
+          bookable: isBookable(tr),
+          rating: rated.get(tr.id)?.rating ?? null,
+          reviews: rated.get(tr.id)?.reviews ?? 0,
         })),
       };
     })
@@ -706,6 +797,39 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
         .where(eq(programmes.active, true))
         .orderBy(asc(programmes.sortOrder));
       return { programmes: rows.map(serializeProgramme) };
+    })
+
+    // Who can teach a course, and which weekly times each of them has left
+    .get("/api/programmes/:id/teachers", {
+      query: t.Object({ tz: t.String({ minLength: 2, maxLength: 80 }) }),
+    }, async ({ params, query, cookie, status }) => {
+      const [prog] = await db.select().from(programmes).where(eq(programmes.id, params.id)).limit(1);
+      if (!prog?.active) return status(404, { error: "This course is not available." });
+      if (!isValidTimeZone(query.tz)) return status(400, { error: "Please choose a valid time zone." });
+      const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+      const instrument = prog.instrument.toLowerCase();
+      const able = (await db.select().from(teachers)).filter(
+        (tr) => isBookable(tr) && instrumentsOf(tr, [instrument]).includes(instrument),
+      );
+      const [busy, reviews] = await Promise.all([
+        busyTimes(db, { unpaidOf: user?.id }),
+        latestReviews(db),
+      ]);
+      const open = openSlots(
+        able.map((teacher) => ({ teacher, busy: busy.get(teacher.id) ?? [] })),
+        prog,
+        query.tz,
+      );
+      return {
+        teachers: able.map((tr) => ({
+          id: tr.id,
+          open: open.get(tr.id) ?? [],
+          reviews: reviews
+            .filter((r) => r.teacherId === tr.id)
+            .slice(0, 5)
+            .map(({ teacherId: _id, ...r }) => r),
+        })),
+      };
     })
 
     // Student Registration (unpaid by default — NEVER marked confirmed until payment verified)
@@ -723,6 +847,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
         additionalInfo: t.Optional(t.String({ maxLength: 1000 })),
         currency: t.Union([t.Literal("NGN"), t.Literal("USD")]),
         paymentProvider: t.Optional(t.Literal("bachs")),
+        teacherId: t.Optional(t.String({ maxLength: 80 })),
       }),
     }, async ({ body, cookie, status }) => {
       const progRows = await db
@@ -747,35 +872,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
       const reference = generatePaymentReference("ACAD");
       const now = new Date().toISOString();
 
-      let paymentInit;
-      try {
-        paymentInit = await paymentService.initializePayment({
-          reference,
-          amount,
-          currency,
-          email: body.email.trim().toLowerCase(),
-          customerName: body.fullName.trim(),
-          successUrl: `${appUrl}/academy/register?reference=${encodeURIComponent(reference)}&checkout=success`,
-          cancelUrl: `${appUrl}/academy/register?reference=${encodeURIComponent(reference)}&checkout=cancelled`,
-          metadata: {
-            shared_soundz_kind: "registration",
-            shared_soundz_entity_id: id,
-          },
-        });
-      } catch (err) {
-        if (err instanceof PaymentsUnavailableError) {
-          return status(503, { error: err.message });
-        }
-        if (err instanceof BachsApiError) {
-          return status(err.retryable ? 503 : 502, {
-            error:
-              "We could not start the payment session right now. Please try again shortly.",
-          });
-        }
-        throw err;
-      }
-
-      await db.insert(registrations).values({
+      const draft: typeof registrations.$inferInsert = {
         id,
         reference,
         userId: currentUser?.id ?? null,
@@ -797,7 +894,73 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
         enrolmentStatus: "awaiting_payment",
         createdAt: now,
         updatedAt: now,
-      });
+      };
+
+      if (body.teacherId) {
+        if (!currentUser) return status(401, { error: "Please sign in to book a teacher." });
+        const [teacher] = await db
+          .select()
+          .from(teachers)
+          .where(eq(teachers.id, body.teacherId))
+          .limit(1);
+        const instrument = prog.instrument.toLowerCase();
+        if (!teacher || !isBookable(teacher) || !instrumentsOf(teacher, [instrument]).includes(instrument)) {
+          return status(409, { error: "This teacher is no longer taking students for this course." });
+        }
+        const times = { days: draft.preferredDays, time: draft.preferredTime };
+        const wrong = lessonTimesError(times, prog);
+        if (wrong) return status(400, { error: wrong });
+        // Starting again lets go of the times from an earlier try
+        await releaseHolds(db, currentUser.id);
+        // Hold the times first and look second, so two families can never both get them
+        const held = {
+          ...draft,
+          assignedTeacherId: teacher.id,
+          holdUntil: new Date(Date.now() + HOLD_MS).toISOString(),
+        };
+        await db.insert(registrations).values(held);
+        const others = (await busyTimes(db, { registrationId: id })).get(teacher.id) ?? [];
+        const open = openSlots([{ teacher, busy: others }], prog, draft.timezone).get(teacher.id)!;
+        const wanted = slotsOf(times);
+        if (!wanted?.every((slot) => open.includes(slot))) {
+          await db.delete(registrations).where(eq(registrations.id, id));
+          return status(409, { error: newBookingError });
+        }
+      }
+      const letGo = async () => {
+        if (body.teacherId) await db.delete(registrations).where(eq(registrations.id, id));
+      };
+
+      let paymentInit;
+      try {
+        paymentInit = await paymentService.initializePayment({
+          reference,
+          amount,
+          currency,
+          email: body.email.trim().toLowerCase(),
+          customerName: body.fullName.trim(),
+          successUrl: `${appUrl}/academy/register?reference=${encodeURIComponent(reference)}&checkout=success`,
+          cancelUrl: `${appUrl}/academy/register?reference=${encodeURIComponent(reference)}&checkout=cancelled`,
+          metadata: {
+            shared_soundz_kind: "registration",
+            shared_soundz_entity_id: id,
+          },
+        });
+      } catch (err) {
+        await letGo();
+        if (err instanceof PaymentsUnavailableError) {
+          return status(503, { error: err.message });
+        }
+        if (err instanceof BachsApiError) {
+          return status(err.retryable ? 503 : 502, {
+            error:
+              "We could not start the payment session right now. Please try again shortly.",
+          });
+        }
+        throw err;
+      }
+
+      if (!body.teacherId) await db.insert(registrations).values(draft);
 
       await db.insert(payments).values({
         id: `pay_${crypto.randomUUID().slice(0, 12)}`,
@@ -1169,6 +1332,12 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           .onConflictDoNothing();
       };
 
+      const payoutEvent = await payoutService.handleEvent(payload);
+      if (payoutEvent) {
+        await recordEvent(payoutEvent.eventId, rawEventType, payoutEvent.reference);
+        return { status: "processed" as const };
+      }
+
       const collectionSucceeded = parseBachsCollectionSucceededEvent(payload);
       if (collectionSucceeded) {
         const payment = await findPaymentByCheckoutOrReference({
@@ -1454,7 +1623,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
       const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
       if (!user) return status(401, { error: "Please sign in to view your account." });
 
-      const [myRegs, myOrders, allProgs, allTeachers] = await Promise.all([
+      const [myRegs, myOrders, allProgs, allTeachers, allReviews] = await Promise.all([
         db
           .select()
           .from(registrations)
@@ -1475,7 +1644,9 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           .orderBy(desc(orders.createdAt)),
         db.select().from(programmes),
         db.select().from(teachers),
+        db.select().from(teacherReviews),
       ]);
+      const reviewByReg = new Map(allReviews.map((v) => [v.registrationId, v]));
 
       const progById = new Map(allProgs.map((p) => [p.id, p]));
       const teacherById = new Map(allTeachers.map((tr) => [tr.id, tr]));
@@ -1490,9 +1661,11 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           const first = sessionList[0];
           const termEnd = sessionList.map((l) => l.scheduledEnd).sort().at(-1);
 
-          const { adminNotes: _adminNotes, ...studentReg } = reg;
+          const { adminNotes: _adminNotes, platformPercent: _percent, ...studentReg } = reg;
+          const review = reviewByReg.get(reg.id);
           return {
             ...studentReg,
+            review: review ? { rating: review.rating, comment: review.comment } : null,
             programmeTitle: prog?.title ?? `Online ${reg.instrument} — ${reg.tier}`,
             programmeDuration: prog?.duration ?? "12 Weeks (1 Term)",
             lessonFrequency: prog?.lessonFrequency ?? "2 sessions per week (45 mins each)",
@@ -1502,6 +1675,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
                   fullName: teacher.fullName,
                   qualifications: teacher.qualifications,
                   country: teacher.country,
+                  photoUrl: teacher.photoUrl,
                 }
               : null,
             termStart: first?.scheduledStart ?? reg.createdAt,
@@ -1568,6 +1742,19 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           }
           if (earlier.pending && checkoutUrl) {
             return { status: "pending" as const, reference: attempt.reference, checkoutUrl };
+          }
+        }
+
+        if (reg.assignedTeacherId && reg.scheduleStatus === "requested") {
+          await db
+            .update(registrations)
+            .set({ holdUntil: new Date(Date.now() + HOLD_MS).toISOString() })
+            .where(eq(registrations.id, reg.id));
+          if (await findTeacherClash(db, reg, prog, reg.assignedTeacherId)) {
+            await db.update(registrations).set({ holdUntil: "" }).where(eq(registrations.id, reg.id));
+            return status(409, {
+              error: "Those times have been taken since you booked. Please book again with new times.",
+            });
           }
         }
 
@@ -1702,6 +1889,41 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
       return { ok: true, scheduleStatus: "requested" };
     })
 
+    // Student rates the teacher, or changes an earlier rating
+    .put("/api/account/registrations/:id/review", {
+      body: t.Object({
+        rating: t.Integer({ minimum: 1, maximum: 5 }),
+        comment: t.String({ maxLength: 600 }),
+      }),
+    }, async ({ params, body, cookie, status }) => {
+      const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+      if (!user) return status(401, { error: "Please sign in first." });
+      const found = await findEnrolment(params.id);
+      if (!found || !ownsRecord(user, found.reg)) {
+        return status(404, { error: "Enrolment not found." });
+      }
+      const teacherId = found.reg.assignedTeacherId;
+      const [taught] = await db
+        .select({ id: lessonSessions.id })
+        .from(lessonSessions)
+        .where(
+          and(
+            eq(lessonSessions.registrationId, found.reg.id),
+            eq(lessonSessions.studentMarkedDone, true),
+          ),
+        )
+        .limit(1);
+      if (!teacherId || !taught) {
+        return status(409, { error: "You can rate your teacher after your first lesson." });
+      }
+      const review = { teacherId, rating: body.rating, comment: body.comment.trim() };
+      await db
+        .insert(teacherReviews)
+        .values({ registrationId: found.reg.id, ...review, createdAt: new Date().toISOString() })
+        .onConflictDoUpdate({ target: teacherReviews.registrationId, set: review });
+      return { ok: true };
+    })
+
     // Student asks to move one lesson, or withdraws that request with an empty start
     .post("/api/account/sessions/:id/move-request", {
       body: t.Object({
@@ -1789,6 +2011,12 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
 
       const now = new Date().toISOString();
       const done = body.completed;
+      if (done && session.scheduledStart > now) {
+        return status(409, { error: "You can mark a lesson as done once it has started." });
+      }
+      if (!done && (await isWithdrawn(db, session))) {
+        return status(409, { error: "Your teacher has already been paid for this lesson. Contact us if this is wrong." });
+      }
       await db
         .update(lessonSessions)
         .set({
@@ -1896,6 +2124,8 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
       };
     })
 
+    .use(teacherRoutes({ db, files, appUrl, payoutService, resolveUser }))
+
     // -------------------------------------------------------------------------
     // ADMINISTRATOR DASHBOARD API (Strict Admin Role Guard)
     // -------------------------------------------------------------------------
@@ -1923,6 +2153,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
             allTeachers,
             allEmails,
             moveRequests,
+            statements,
           ] = await Promise.all([
             db.select().from(registrations).orderBy(desc(registrations.createdAt)),
             db.select().from(orders).orderBy(desc(orders.createdAt)),
@@ -1936,6 +2167,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
             db.select().from(teachers),
             db.select().from(emailLogs).orderBy(desc(emailLogs.createdAt)).limit(25),
             openMoveRequests(),
+            teacherStatements(db),
           ]);
 
           const paidPayments = allPayments.filter((p) => p.status === "paid");
@@ -1962,7 +2194,9 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
               paidOrders: allOrders.filter((o) => o.paymentStatus === "paid").length,
               lowStockProducts: allProducts.filter((p) => p.stock <= 3).length,
               pendingApplications: allApps.filter((a) => a.status === "submitted").length,
-              approvedTeachers: allTeachers.filter((tr) => tr.active).length,
+              approvedTeachers: allTeachers.filter((tr) => tr.active && tr.reviewStatus === "approved").length,
+              teachersToApprove: allTeachers.filter((tr) => tr.reviewStatus === "submitted").length,
+              withdrawalsToPay: statements.filter((s) => s.status === "requested").length,
               unreadEnquiries: allEnquiries.filter((e) => e.status === "new").length,
               revenueNgn,
               revenueUsd,
@@ -2249,6 +2483,11 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
             body: `Hello ${reg.fullName},\n\nLesson ${lesson.sessionNumber} has moved.\n\nOld time: ${formatLessonTime(lesson.scheduledStart, reg.timezone)}\nNew time: ${formatLessonTime(start, reg.timezone)}\n${signOff}`,
             kind: "lesson_moved",
           });
+          await tellTeacher(db, lesson.teacherId, {
+            appUrl,
+            subject: `Lesson moved: ${reg.fullName}`,
+            message: `Lesson ${lesson.sessionNumber} with ${reg.fullName} has moved to ${formatLessonTime(start, teacher?.timezone ?? "Africa/Lagos")}.`,
+          });
           return { ok: true, emailed: email.status === "sent" };
         })
         // Approve the student's lesson times with a teacher, or suggest others
@@ -2349,14 +2588,16 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           }),
         }, async ({ params, body, status }) => {
           const now = new Date().toISOString();
+          const found = await findEnrolment(params.id);
+          if (!found) return status(404, { error: "Enrolment not found." });
+          const { reg } = found;
           if (body.assignedTeacherId) {
-            const found = await findEnrolment(params.id);
             const [teacher] = await db
               .select()
               .from(teachers)
               .where(eq(teachers.id, body.assignedTeacherId))
               .limit(1);
-            if (!found || !teacher) return status(404, { error: "Enrolment or teacher not found." });
+            if (!teacher) return status(404, { error: "Teacher not found." });
             const clash =
               found.reg.scheduleStatus === "approved"
                 ? await findTeacherClash(db, found.reg, found.prog, teacher.id)
@@ -2376,6 +2617,37 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
               updatedAt: now,
             })
             .where(eq(registrations.id, params.id));
+          const nextTeacher = body.assignedTeacherId || null;
+          if (body.assignedTeacherId !== undefined && nextTeacher !== reg.assignedTeacherId) {
+            await reassignLessons(db, reg.id, nextTeacher);
+            if (reg.scheduleStatus === "approved" && reg.enrolmentStatus !== "cancelled") {
+              await tellTeacher(db, nextTeacher, {
+                appUrl,
+                subject: `New student: ${reg.fullName}`,
+                message: `You now teach ${reg.fullName}, ${reg.tier} ${reg.instrument}, ${reg.preferredDays} at ${reg.preferredTime} (${reg.timezone}).`,
+              });
+              await tellTeacher(db, reg.assignedTeacherId, {
+                appUrl,
+                subject: `Student moved: ${reg.fullName}`,
+                message: `${reg.fullName} now has another teacher. You keep the pay for lessons you taught.`,
+              });
+            }
+          }
+          if (body.enrolmentStatus === "cancelled" && reg.enrolmentStatus !== "cancelled") {
+            await sendAndLogEmail(db, {
+              recipient: reg.email,
+              subject: `Your course was cancelled (${reg.reference})`,
+              body: `Hello ${reg.fullName},\n\nYour ${reg.tier} ${reg.instrument} course was cancelled, so there are no more lessons.${reg.paymentStatus === "paid" ? " We will contact you about your payment." : ""}\n\nIf this is a mistake, reply to this email.\n\nShared Soundz Musical Consult`,
+              kind: "enrolment_cancelled",
+            });
+            if (reg.scheduleStatus === "approved") {
+              await tellTeacher(db, reg.assignedTeacherId, {
+                appUrl,
+                subject: `Course cancelled: ${reg.fullName}`,
+                message: `${reg.fullName}'s course was cancelled. Those times are free again, and you keep the pay for lessons already marked as done.`,
+              });
+            }
+          }
           return { ok: true };
         })
 
@@ -2579,8 +2851,15 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
                 instrumentSpecialisation: appRow.instrumentSpecialisation,
                 qualifications: `${appRow.educationalQualifications} | ${appRow.musicCertifications}`,
                 biography: appRow.biography,
+                portfolioUrl: appRow.portfolioUrl.startsWith("https://") ? appRow.portfolioUrl : "",
                 active: true,
                 createdAt: now,
+              });
+              await sendAndLogEmail(db, {
+                recipient: appRow.email,
+                subject: "Welcome to the Shared Soundz teaching team",
+                body: `Hello ${appRow.fullName},\n\nYour application was approved. Create your teacher account with this email address, confirm it, then add your photo and the times you can teach:\n\n${appUrl}/login?mode=register&as=teacher\n\nFamilies can book you as soon as your times are in.\n\nShared Soundz Musical Consult`,
+                kind: "teacher_approved",
               });
             }
           }
@@ -2588,17 +2867,157 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           return { ok: true };
         })
         .get("/teachers", async () => {
-          const rows = await db.select().from(teachers).orderBy(desc(teachers.createdAt));
-          return { teachers: rows };
+          const [rows, rated, booked, confirmed] = await Promise.all([
+            db.select().from(teachers).orderBy(desc(teachers.createdAt)),
+            ratings(db),
+            db
+              .select({ teacherId: registrations.assignedTeacherId })
+              .from(registrations)
+              .where(
+                and(eq(registrations.paymentStatus, "paid"), ne(registrations.enrolmentStatus, "cancelled")),
+              ),
+            db.select({ id: users.id, ok: users.emailVerified }).from(users).where(eq(users.role, "teacher")),
+          ]);
+          const verified = new Map(confirmed.map((u) => [u.id, u.ok]));
+          return {
+            teachers: rows.map((tr) => ({
+              ...tr,
+              instruments: instrumentsOf(tr, []),
+              missing: missingFromProfile(tr),
+              bookable: isBookable(tr),
+              emailConfirmed: tr.userId ? (verified.get(tr.userId) ?? false) : null,
+              rating: rated.get(tr.id)?.rating ?? null,
+              reviews: rated.get(tr.id)?.reviews ?? 0,
+              students: booked.filter((b) => b.teacherId === tr.id).length,
+            })),
+          };
         })
         .patch("/teachers/:id", {
-          body: t.Object({ active: t.Boolean() }),
-        }, async ({ params, body }) => {
+          body: t.Object({
+            active: t.Optional(t.Boolean()),
+            // "draft" sends a profile back to be changed
+            reviewStatus: t.Optional(t.Union([t.Literal("approved"), t.Literal("draft")])),
+            note: t.Optional(t.String({ maxLength: 500 })),
+          }),
+        }, async ({ params, body, status }) => {
+          const [teacher] = await db.select().from(teachers).where(eq(teachers.id, params.id)).limit(1);
+          if (!teacher) return status(404, { error: "Teacher not found." });
           await db
             .update(teachers)
-            .set({ active: body.active })
-            .where(eq(teachers.id, params.id));
+            .set({
+              active: body.active ?? teacher.active,
+              reviewStatus: body.reviewStatus ?? teacher.reviewStatus,
+            })
+            .where(eq(teachers.id, teacher.id));
+          if (body.reviewStatus && body.reviewStatus !== teacher.reviewStatus) {
+            const note = body.note?.trim();
+            await tellTeacher(
+              db,
+              teacher.id,
+              body.reviewStatus === "approved"
+                ? {
+                    appUrl,
+                    subject: "Your teacher profile is approved",
+                    message: "Your profile is approved. Families can now book you.",
+                  }
+                : {
+                    appUrl,
+                    subject: "Your teacher profile needs a change",
+                    message: `Your profile needs a change before we can approve it.${note ? ` ${note}` : ""}`,
+                  },
+            );
+          }
           return { ok: true };
+        })
+        .delete("/teachers/:id", async ({ params, status }) => {
+          const [teacher] = await db.select().from(teachers).where(eq(teachers.id, params.id)).limit(1);
+          if (!teacher) return status(404, { error: "Teacher not found." });
+          const [lesson] = await db
+            .select({ id: lessonSessions.id })
+            .from(lessonSessions)
+            .where(eq(lessonSessions.teacherId, teacher.id))
+            .limit(1);
+          const [student] = await db
+            .select({ id: registrations.id })
+            .from(registrations)
+            .where(eq(registrations.assignedTeacherId, teacher.id))
+            .limit(1);
+          const [paid] = await db
+            .select({ id: payouts.id })
+            .from(payouts)
+            .where(eq(payouts.teacherId, teacher.id))
+            .limit(1);
+          if (lesson || student || paid) {
+            return status(409, {
+              error: "This teacher has students or pay on record. Turn the profile off instead.",
+            });
+          }
+          await db.delete(teachers).where(eq(teachers.id, teacher.id));
+          // The sign-in stays, as an ordinary account, so any orders of theirs are not lost
+          if (teacher.userId) {
+            await db.update(users).set({ role: "student" }).where(eq(users.id, teacher.userId));
+          }
+          return { ok: true };
+        })
+
+        // What teachers have earned, and the withdrawals to pay
+        .get("/money", async () => {
+          await payoutService.refresh();
+          const [statements, percent, paid] = await Promise.all([
+            teacherStatements(db),
+            platformPercent(db),
+            db.select().from(payments).where(eq(payments.status, "paid")),
+          ]);
+          const income: Array<{ month: string; currency: string; courses: number; store: number }> = [];
+          for (const p of paid) {
+            const month = monthOf(p.verifiedAt ?? p.createdAt);
+            let row = income.find((x) => x.month === month && x.currency === p.currency);
+            if (!row) income.push((row = { month, currency: p.currency, courses: 0, store: 0 }));
+            if (p.kind === "order") row.store += p.amount;
+            else row.courses += p.amount;
+          }
+          income.sort((a, b) => b.month.localeCompare(a.month));
+          return {
+            statements,
+            platformPercent: percent,
+            income,
+            sendsWithBachs: payoutService.isAutomatic(),
+          };
+        })
+        .put("/platform-percent", {
+          body: t.Object({ percent: t.Integer({ minimum: 0, maximum: 90 }) }),
+        }, async ({ body }) => {
+          const row = { value: String(body.percent), updatedAt: new Date().toISOString() };
+          // Courses paid before now keep the share they were sold with
+          const old = await platformPercent(db);
+          await db
+            .update(registrations)
+            .set({ platformPercent: old })
+            .where(and(eq(registrations.paymentStatus, "paid"), isNull(registrations.platformPercent)));
+          await db
+            .insert(siteSettings)
+            .values({ key: PLATFORM_PERCENT_KEY, ...row })
+            .onConflictDoUpdate({ target: siteSettings.key, set: row });
+          return { ok: true, platformPercent: body.percent };
+        })
+        .patch("/payouts/:id", {
+          body: t.Object({
+            status: t.Union([t.Literal("paid"), t.Literal("failed")]),
+            note: t.Optional(t.String({ maxLength: 300 })),
+          }),
+        }, async ({ params, body, status }) => {
+          const note = body.note?.trim() ?? "";
+          const problem = await payoutService.settleByHand(params.id, body.status, note);
+          if (problem) return status(409, { error: problem });
+          return { ok: true };
+        })
+        .post("/payouts/:id/send", async ({ params, status }) => {
+          const payout = await payoutService.start(params.id);
+          if (!payout) return status(409, { error: "This withdrawal has already been dealt with." });
+          if (payout.status === "requested") {
+            return status(409, { error: payout.note || "Bachs cannot send this one. Pay it yourself." });
+          }
+          return { ok: true, status: payout.status };
         })
 
         // Payments, Enquiries, FAQs, Settings, Emails, Database Backup
@@ -2689,6 +3108,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
         }, async ({ body }) => {
           const now = new Date().toISOString();
           for (const [key, value] of Object.entries(body.settings)) {
+            if (key === PLATFORM_PERCENT_KEY) continue; // has its own route, which protects old bookings
             await db
               .insert(siteSettings)
               .values({ key, value, updatedAt: now })

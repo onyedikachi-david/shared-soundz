@@ -1,4 +1,4 @@
-import { blob, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { blob, integer, primaryKey, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
@@ -60,9 +60,74 @@ export const teachers = sqliteTable("teachers", {
   instrumentSpecialisation: text("instrument_specialisation").notNull(),
   qualifications: text("qualifications").notNull(),
   biography: text("biography").notNull(),
-  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  active: integer("active", { mode: "boolean" }).notNull().default(true), // the school's off switch
+  userId: text("user_id"),
+  reviewStatus: text("review_status").notNull().default("approved"), // draft | submitted | approved
+  instruments: text("instruments").notNull().default("[]"), // JSON string[]
+  photoUrl: text("photo_url").notNull().default(""),
+  portfolioUrl: text("portfolio_url").notNull().default(""),
+  meetingUrl: text("meeting_url").notNull().default(""), // their own lesson room
+  timezone: text("timezone").notNull().default("Africa/Lagos"),
+  availability: text("availability").notNull().default("[]"), // JSON "day-hour" in their time zone
+  bankName: text("bank_name").notNull().default(""),
+  bankCode: text("bank_code").notNull().default(""),
+  accountNumber: text("account_number").notNull().default(""),
+  accountName: text("account_name").notNull().default(""),
+  payoutAccount: text("payout_account").notNull().default(""), // their Bachs sub account, "live:acct_…"
   createdAt: text("created_at").notNull(),
 });
+
+export const teacherReviews = sqliteTable("teacher_reviews", {
+  registrationId: text("registration_id")
+    .primaryKey()
+    .references(() => registrations.id, { onDelete: "cascade" }),
+  teacherId: text("teacher_id")
+    .notNull()
+    .references(() => teachers.id, { onDelete: "cascade" }),
+  rating: integer("rating").notNull(),
+  comment: text("comment").notNull().default(""),
+  createdAt: text("created_at").notNull(),
+});
+
+export const teacherNotices = sqliteTable("teacher_notices", {
+  id: text("id").primaryKey(),
+  teacherId: text("teacher_id")
+    .notNull()
+    .references(() => teachers.id, { onDelete: "cascade" }),
+  message: text("message").notNull(),
+  readAt: text("read_at"),
+  createdAt: text("created_at").notNull(),
+});
+
+/** One withdrawal: everything a teacher earned in one month, in one currency. */
+export const payouts = sqliteTable(
+  "payouts",
+  {
+    id: text("id").primaryKey(),
+    reference: text("reference").notNull().unique(),
+    teacherId: text("teacher_id")
+      .notNull()
+      .references(() => teachers.id),
+    month: text("month").notNull(), // 2027-01
+    currency: text("currency").notNull(),
+    lessons: integer("lessons").notNull(),
+    gross: integer("gross").notNull(),
+    fee: integer("fee").notNull(), // what the school keeps
+    amount: integer("amount").notNull(), // what the teacher gets
+    status: text("status").notNull().default("requested"), // requested | processing | paid | failed
+    bankName: text("bank_name").notNull(),
+    bankCode: text("bank_code").notNull().default(""),
+    accountNumber: text("account_number").notNull(),
+    accountName: text("account_name").notNull(),
+    providerId: text("provider_id").notNull().default(""),
+    transferId: text("transfer_id").notNull().default(""), // set once the money is in their sub account
+    attempt: integer("attempt").notNull().default(0),
+    note: text("note").notNull().default(""),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [unique().on(table.teacherId, table.month, table.currency)],
+);
 
 export const registrations = sqliteTable("registrations", {
   id: text("id").primaryKey(),
@@ -95,6 +160,8 @@ export const registrations = sqliteTable("registrations", {
   proposedDays: text("proposed_days").notNull().default(""),
   proposedTime: text("proposed_time").notNull().default(""),
   scheduleNote: text("schedule_note").notNull().default(""), // shown to the student
+  holdUntil: text("hold_until").notNull().default(""), // the chosen teacher's times are kept until then
+  platformPercent: integer("platform_percent"), // the school's share, fixed when the course is paid
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
@@ -241,6 +308,8 @@ export const lessonSessions = sqliteTable("lesson_sessions", {
   meetSpaceName: text("meet_space_name").notNull().default(""),
   meetProviderMode: text("meet_provider_mode").notNull().default("unassigned"), // google_workspace | manual | unassigned
   originalStart: text("original_start").notNull().default(""), // set once a lesson has been moved
+  teacherId: text("teacher_id"), // who teaches, and is paid for, this lesson
+  remindedAt: text("reminded_at"), // the student was last asked to tick it
   requestedStart: text("requested_start").notNull().default(""), // the student asks to move it here
   moveNote: text("move_note").notNull().default(""),
   studentMarkedDone: integer("student_marked_done", { mode: "boolean" }).notNull().default(false),

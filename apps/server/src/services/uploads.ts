@@ -4,6 +4,8 @@ import { storedFiles, type SharedSoundzDb } from "@shared-soundz/db";
 
 const ALLOWED_CV_EXTENSIONS = new Set([".pdf", ".doc", ".docx"]);
 const ALLOWED_IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".svg"]);
+// Anyone can sign up to teach, and an SVG can carry scripts
+const ALLOWED_PHOTO_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 // Vercel refuses requests over 4.5 MB before they reach this code
 const MAX_BYTES = 4 * 1024 * 1024;
 
@@ -59,7 +61,7 @@ export function createDatabaseStore(db: SharedSoundzDb): FileStore {
 export async function saveUploadedFile(
   store: FileStore,
   file: File,
-  kind: "cv" | "product",
+  kind: "cv" | "product" | "photo",
 ): Promise<{ relativeUrl: string; filename: string }> {
   if (file.size === 0 || file.size > MAX_BYTES) {
     throw new Error(
@@ -70,12 +72,16 @@ export async function saveUploadedFile(
   }
 
   const ext = extname(file.name).toLowerCase();
-  const allowed = kind === "cv" ? ALLOWED_CV_EXTENSIONS : ALLOWED_IMAGE_EXTENSIONS;
+  const allowed = {
+    cv: ALLOWED_CV_EXTENSIONS,
+    product: ALLOWED_IMAGE_EXTENSIONS,
+    photo: ALLOWED_PHOTO_EXTENSIONS,
+  }[kind];
   if (!allowed.has(ext)) {
     throw new Error(
       kind === "cv"
         ? "Only PDF, DOC, and DOCX CV files are accepted."
-        : "Only PNG, JPG, JPEG, WEBP, and SVG images are accepted.",
+        : `Only PNG, JPG${kind === "photo" ? "" : ", SVG"} and WEBP images are accepted.`,
     );
   }
 
