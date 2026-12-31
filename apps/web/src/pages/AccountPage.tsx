@@ -110,6 +110,22 @@ interface AccountOverview {
   }>;
 }
 
+const isUnpaid = (r: AccountRegistrationDto) =>
+  r.enrolmentStatus === "awaiting_payment" &&
+  (r.paymentStatus === "pending" || r.paymentStatus === "failed");
+
+function courseOption(r: AccountRegistrationDto) {
+  const note =
+    r.enrolmentStatus === "cancelled" ? " (cancelled)" : isUnpaid(r) ? " (not paid)" : "";
+  return { value: r.id, label: r.programmeTitle + note };
+}
+
+function paymentLabel(r: AccountRegistrationDto) {
+  if (r.paymentStatus === "paid") return "You paid";
+  if (r.paymentStatus === "refunded") return "Refunded";
+  return isUnpaid(r) ? "To pay" : "Price";
+}
+
 /** Lessons are shown in the enrolment's time zone, so they match the time the student chose. */
 function safeZone(timeZone: string | undefined): string | undefined {
   try {
@@ -168,9 +184,17 @@ export function AccountPage() {
   const [savingTimes, setSavingTimes] = useState(false);
   const [movingId, setMovingId] = useState<string | null>(null);
   const [savingMove, setSavingMove] = useState(false);
+  const [paying, setPaying] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => rememberVerificationToken(), []);
+
+  // Pressing Back on the payment page can bring this page back exactly as it was left
+  useEffect(() => {
+    const reset = () => setPaying(false);
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["account-overview"],
@@ -181,13 +205,25 @@ export function AccountPage() {
   const regs = data?.registrations ?? [];
   const activeReg = useMemo(() => {
     if (regs.length === 0) return null;
-    return regs.find((r) => r.id === selectedRegId) ?? regs[0]!;
+    // A paid course comes before a newer one that was left unpaid or cancelled
+    return (
+      regs.find((r) => r.id === selectedRegId) ??
+      regs.find((r) => r.paymentStatus === "paid" && r.enrolmentStatus !== "cancelled") ??
+      regs.find(isUnpaid) ??
+      regs[0]!
+    );
   }, [regs, selectedRegId]);
 
-  const sessions = activeReg?.sessions ?? [];
+  const cancelled = activeReg?.enrolmentStatus === "cancelled";
+  const unpaid = activeReg ? isUnpaid(activeReg) : false;
+  const sessions = useMemo(
+    () => (cancelled ? [] : (activeReg?.sessions ?? [])),
+    [cancelled, activeReg],
+  );
   const timesOpen =
     activeReg?.paymentStatus === "paid" &&
     activeReg.enrolmentStatus !== "cancelled" &&
+    activeReg.enrolmentStatus !== "completed" &&
     activeReg.scheduleStatus !== "approved";
   const suggested = timesOpen && activeReg.scheduleStatus === "proposed";
   const lessonZone = safeZone(activeReg?.timezone);
@@ -208,6 +244,11 @@ export function AccountPage() {
       null
     );
   }, [sessions]);
+
+  const finished =
+    activeReg?.enrolmentStatus === "completed" ||
+    (sessions.length > 0 &&
+      sessions.every((s) => s.studentMarkedDone || Date.parse(s.scheduledEnd) < Date.now()));
 
   useEffect(() => {
     if (nextSession) {
@@ -293,6 +334,32 @@ export function AccountPage() {
       await qc.invalidateQueries({ queryKey: ["account-overview"] });
       setSavingMove(false);
     }
+  };
+
+  const payNow = async (reg: AccountRegistrationDto) => {
+    setPaying(true);
+    try {
+      const res = await apiFetch<{ status: string; reference: string; checkoutUrl?: string | null }>(
+        `/api/account/registrations/${reg.id}/pay`,
+        { method: "POST" },
+      );
+      if (res.checkoutUrl) {
+        window.location.href = res.checkoutUrl;
+        return;
+      }
+      if (res.status !== "paid") {
+        // Test payments have no payment page
+        await apiFetch("/api/payments/verify", {
+          method: "POST",
+          body: JSON.stringify({ reference: res.reference }),
+        });
+      }
+      toast.success("Payment received. We are checking your times.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not open the payment page.");
+    }
+    await qc.invalidateQueries({ queryKey: ["account-overview"] });
+    setPaying(false);
   };
 
   const openTimesPicker = () => {
@@ -504,7 +571,7 @@ export function AccountPage() {
                 <>
                   <p className="lead !mt-0">
                     {activeReg.programmeTitle}
-                    {!timesOpen &&
+                    {!timesOpen && !unpaid && !cancelled &&
                       `. ${activeReg.preferredDays} at ${activeReg.preferredTime}, ${activeReg.timezone || user.timezone} time`}
                     .
                   </p>
@@ -524,7 +591,7 @@ export function AccountPage() {
                       />
                     </div>
                     <p className="text-[17px] font-semibold">
-                      {completedCount} of {sessions.length} lessons done. Term ends{" "}
+                      {completedCount} of {sessions.length} lessons done. Term {finished ? "ended" : "ends"}{" "}
                       {fmtCompactDate(activeReg.termEnd, lessonZone)}.
                     </p>
                   </div>
@@ -543,15 +610,17 @@ export function AccountPage() {
                     shape="pill"
                     minMenuWidth={220}
                     className="!w-auto"
-                    options={regs.map((r) => ({ value: r.id, label: r.programmeTitle }))}
+                    options={regs.map(courseOption)}
                   />
                 )}
-                <AppLink
-                  to="/academy/register"
-                  className={activeReg ? "textlink" : "btn-on-dark"}
-                >
-                  {activeReg ? "Book another course" : "Book your lessons"}
-                </AppLink>
+                {!finished && (
+                  <AppLink
+                    to="/academy/register"
+                    className={activeReg ? "textlink" : "btn-on-dark"}
+                  >
+                    {activeReg ? "Book another course" : "Book your lessons"}
+                  </AppLink>
+                )}
               </div>
             </div>
 
@@ -601,7 +670,60 @@ export function AccountPage() {
               </div>
             )}
 
-            {activeReg && nextSession && (
+            {activeReg && unpaid && (
+              <div className="paper tone-pear px-8 py-12 sm:p-14 space-y-5">
+                <h2 className="text-[20px] font-semibold">You have not paid for this course yet</h2>
+                <p className="price-xl">
+                  {formatMoney(activeReg.amount, activeReg.currency as Currency)}
+                </p>
+                <p className="text-[17px]">
+                  You asked for {activeReg.preferredDays} at {activeReg.preferredTime}. We look for a
+                  teacher once you have paid.
+                </p>
+                <button
+                  type="button"
+                  disabled={paying}
+                  onClick={() => void payNow(activeReg)}
+                  className="btn-primary"
+                >
+                  {paying ? "Opening payment…" : "Pay now"}
+                </button>
+              </div>
+            )}
+
+            {activeReg && cancelled && (
+              <div className="paper tone-pear px-8 py-12 sm:p-14 space-y-5">
+                <h2 className="text-[clamp(1.625rem,2.6vw,2.375rem)] font-bold leading-[1.05] tracking-tight">
+                  This course was cancelled
+                </h2>
+                <p className="text-[17px]">
+                  {activeReg.paymentStatus === "refunded"
+                    ? "There are no more lessons, and your payment was refunded."
+                    : activeReg.paymentStatus === "paid"
+                      ? "There are no more lessons. Contact us about your payment, or if this is a mistake."
+                      : "You were not charged. Contact us if this is a mistake."}
+                </p>
+                <AppLink to="/contact" className="btn-primary">
+                  Contact us
+                </AppLink>
+              </div>
+            )}
+
+            {activeReg && finished && (
+              <div className="paper tone-pear px-8 py-12 sm:p-14 space-y-5">
+                <h2 className="text-[clamp(1.875rem,3vw,2.75rem)] font-bold leading-[1.02] tracking-tight">
+                  Your term has finished
+                </h2>
+                <p className="text-[18px]">
+                  Keep the same days, or pick new ones for your next course.
+                </p>
+                <AppLink to="/academy/register" className="btn-primary">
+                  Book your next course
+                </AppLink>
+              </div>
+            )}
+
+            {activeReg && nextSession && !finished && (
               <div className="paper tone-pear px-8 py-12 sm:p-14 space-y-5">
                 <h2 className="text-[20px] font-semibold">Your next lesson</h2>
                 <p className="text-[clamp(1.875rem,3vw,2.75rem)] font-bold leading-[1.02] tracking-tight">
@@ -756,7 +878,7 @@ export function AccountPage() {
                   <ol className="card divide-y-2 divide-[var(--line)] px-5 sm:px-7">
                     {visibleSessions.map((session) => {
                       const done = session.studentMarkedDone;
-                      const isNext = nextSession?.id === session.id && !done;
+                      const isNext = nextSession?.id === session.id && !done && !finished;
                       const start = new Date(session.scheduledStart);
                       const status = attendanceNote(session);
                       return (
@@ -802,7 +924,7 @@ export function AccountPage() {
                               </p>
                             )}
                             {status && <p className="text-[15px] font-semibold">{status}</p>}
-                            {!showAllWeeks && !session.meetUrl && !done && (
+                            {!showAllWeeks && !session.meetUrl && !done && !finished && (
                               <p className="text-[16px] text-[var(--ink-muted)]">
                                 Lesson link coming soon
                               </p>
@@ -810,20 +932,24 @@ export function AccountPage() {
                             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1">
                               {!showAllWeeks && session.meetUrl && (
                                 <>
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleJoinMeet(session)}
-                                    className={isNext ? "btn-primary" : "btn-secondary"}
-                                  >
-                                    Join lesson
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleCopyMeet(session)}
-                                    className="textlink"
-                                  >
-                                    {copiedId === session.id ? "Copied" : "Copy link"}
-                                  </button>
+                                  {!finished && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleJoinMeet(session)}
+                                        className={isNext ? "btn-primary" : "btn-secondary"}
+                                      >
+                                        Join lesson
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleCopyMeet(session)}
+                                        className="textlink"
+                                      >
+                                        {copiedId === session.id ? "Copied" : "Copy link"}
+                                      </button>
+                                    </>
+                                  )}
                                   <button
                                     type="button"
                                     disabled={syncingId === session.id}
@@ -878,6 +1004,15 @@ export function AccountPage() {
                     })}
                   </ol>
                 </section>
+              ) : unpaid || cancelled || finished ? (
+                <section className="space-y-5">
+                  <h2 className="h-section">Your lessons</h2>
+                  <p className="text-[18px] text-[var(--ink-2)] max-w-[44ch] leading-relaxed">
+                    {!unpaid
+                      ? "No lessons are booked for this course."
+                      : "Your timetable appears here once you have paid and we have confirmed a teacher."}
+                  </p>
+                </section>
               ) : (
                 <section className="space-y-5">
                   <h2 className="h-section">Nothing on your music stand yet</h2>
@@ -931,7 +1066,7 @@ export function AccountPage() {
                       </div>
                     )}
                     <div className="py-2.5 flex justify-between gap-3">
-                      <dt className="text-[var(--ink-muted)]">You paid</dt>
+                      <dt className="text-[var(--ink-muted)]">{paymentLabel(activeReg)}</dt>
                       <dd className="font-data font-medium text-[var(--ink)]">
                         {formatMoney(activeReg.amount, activeReg.currency as Currency)}
                       </dd>
@@ -946,7 +1081,7 @@ export function AccountPage() {
                 </section>
               )}
 
-              {activeReg?.assignedTeacher && !timesOpen && (
+              {activeReg?.assignedTeacher && !timesOpen && !cancelled && (
                 <section className="card p-5 space-y-2">
                   <div className="text-[14px] font-medium text-[var(--brass)]">Your teacher</div>
                   <div className="font-editorial text-[24px] leading-tight text-[var(--ink)]">

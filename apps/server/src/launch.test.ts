@@ -96,6 +96,104 @@ describe("payments in production", () => {
   });
 });
 
+describe("paying later from the account", () => {
+  const pay = (app: App, id: string, cookie: string) =>
+    call(app, "POST", `/api/account/registrations/${id}/pay`, undefined, cookie);
+
+  test("reuses an open checkout, spots one already paid, and replaces an expired one", async () => {
+    const checkouts = new Map<string, string>(); // reference -> id
+    const state = new Map<string, string>(); // id -> status
+    const app = await newApp({
+      bachs: {
+        apiKey: "sk_sandbox_test",
+        webhookSecret: "",
+        fetch: async (url, init) => {
+          if (init?.method === "POST") {
+            const reference = JSON.parse(String(init.body)).reference as string;
+            const id = checkouts.get(reference) ?? `chk_${checkouts.size + 1}`;
+            checkouts.set(reference, id);
+            state.set(id, state.get(id) ?? "open");
+            return Response.json(
+              { checkout_id: id, checkout_url: `https://checkout.bachs.io/c/${id}`, expires_at: "2099-01-01T00:00:00.000Z" },
+              { status: 201 },
+            );
+          }
+          const id = String(url).split("/").pop()!;
+          const paid = state.get(id) === "completed";
+          return Response.json({
+            checkout_id: id,
+            status: state.get(id),
+            payment_status: paid ? "paid" : "unpaid",
+            charge_id: paid ? "chr_1" : null,
+            amount: "85000.00",
+            currency: "NGN",
+          });
+        },
+      },
+    });
+    const cookie = await signUp(app, "later@example.com");
+    const id = (await call(app, "POST", "/api/registrations", enrolment(), cookie)).data.registrationId;
+
+    expect((await pay(app, id, "")).status).toBe(401);
+    expect((await pay(app, id, await signUp(app, "other@example.com"))).status).toBe(404);
+
+    expect((await pay(app, id, cookie)).data.checkoutUrl).toEndWith("/chk_1");
+    expect(checkouts.size).toBe(1);
+
+    state.set("chk_1", "expired");
+    const twice = await Promise.all([pay(app, id, cookie), pay(app, id, cookie)]);
+    for (const r of twice) expect(r.data.checkoutUrl).toEndWith("/chk_2");
+    expect(checkouts.size).toBe(2);
+    expect((await myEnrolment(app, cookie)).paymentStatus).toBe("pending");
+
+    // Paid on the payment page, but the student never came back to the site
+    state.set("chk_2", "completed");
+    expect((await pay(app, id, cookie)).data.status).toBe("paid");
+    expect(checkouts.size).toBe(2);
+    expect(await myEnrolment(app, cookie)).toMatchObject({
+      paymentStatus: "paid",
+      enrolmentStatus: "confirmed",
+    });
+  });
+
+  test("waits when an older open checkout has no saved address", async () => {
+    const dbPath = join(dir, "older-checkout.db");
+    let created = 0;
+    const app = await newApp({
+      dbPath,
+      bachs: {
+        apiKey: "sk_sandbox_test",
+        webhookSecret: "",
+        fetch: async (_url, init) => {
+          if (init?.method !== "POST") {
+            return Response.json({ checkout_id: "chk_old", status: "open", payment_status: "unpaid", amount: "85000.00", currency: "NGN" });
+          }
+          created += 1;
+          return Response.json(
+            { checkout_id: "chk_old", checkout_url: "https://checkout.bachs.io/c/chk_old", expires_at: "2099-01-01T00:00:00.000Z" },
+            { status: 201 },
+          );
+        },
+      },
+    });
+    const cookie = await signUp(app, "older@example.com");
+    const id = (await call(app, "POST", "/api/registrations", enrolment(), cookie)).data.registrationId;
+    const sqlite = new Database(dbPath);
+    sqlite.exec("UPDATE payments SET metadata = '{}'");
+    sqlite.close();
+    expect((await pay(app, id, cookie)).status).toBe(503);
+    expect(created).toBe(1);
+  });
+
+  test("a cancelled enrolment cannot be paid for", async () => {
+    const app = await newApp();
+    const cookie = await signUp(app, "gone@example.com");
+    const id = (await call(app, "POST", "/api/registrations", enrolment(), cookie)).data.registrationId;
+    await call(app, "PATCH", `/api/admin/registrations/${id}`, { enrolmentStatus: "cancelled" }, await adminLogin(app));
+    expect((await pay(app, id, cookie)).status).toBe(409);
+  });
+});
+
 describe("accounts in production", () => {
   test("published default passwords never work, on new or existing databases", async () => {
     const dbPath = join(dir, "admin.db");

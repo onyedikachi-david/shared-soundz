@@ -815,6 +815,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           programmeTitle: prog.title,
           instrument: prog.instrument,
           tier: prog.tier,
+          checkoutUrl: paymentInit.checkoutUrl,
         }),
         createdAt: now,
       });
@@ -1519,6 +1520,111 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           items: JSON.parse(o.items),
         })),
       };
+    })
+
+    // Student pays for an enrolment left unpaid
+    .post("/api/account/registrations/:id/pay", async ({ params, cookie, status }) => {
+      const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+      if (!user) return status(401, { error: "Please sign in first." });
+      const found = await findEnrolment(params.id);
+      if (!found || !ownsRecord(user, found.reg)) {
+        return status(404, { error: "Enrolment not found." });
+      }
+      const { reg, prog } = found;
+      if (reg.paymentStatus === "paid") return { status: "paid" as const, reference: reg.reference };
+      if (reg.enrolmentStatus !== "awaiting_payment" || reg.paymentStatus === "refunded") {
+        return status(409, { error: "This enrolment can no longer be paid for. Please contact us." });
+      }
+      if (!prog?.active) {
+        return status(409, { error: "This course is no longer available. Please contact us." });
+      }
+
+      const attempts = await db
+        .select()
+        .from(payments)
+        .where(and(eq(payments.kind, "registration"), eq(payments.entityId, reg.id)))
+        .orderBy(asc(payments.createdAt));
+      const last = attempts.at(-1);
+
+      try {
+        // Ask about earlier checkouts first, so nobody pays twice
+        for (const attempt of [...attempts].reverse()) {
+          if (!attempt.providerCheckoutId) continue;
+          const earlier = await paymentService.verifyPayment({
+            reference: attempt.reference,
+            providerCheckoutId: attempt.providerCheckoutId,
+            expectedAmount: attempt.amount,
+            expectedCurrency: attempt.currency as Currency,
+          });
+          if (earlier.verified) {
+            await fulfillVerifiedPayment(attempt, earlier.gatewayReference);
+            return { status: "paid" as const, reference: attempt.reference };
+          }
+          const { checkoutUrl } = JSON.parse(attempt.metadata) as { checkoutUrl?: string | null };
+          if (earlier.pending && !checkoutUrl) {
+            return status(503, {
+              error: "An earlier payment page is still open. Please try again in an hour.",
+            });
+          }
+          if (earlier.pending && checkoutUrl) {
+            return { status: "pending" as const, reference: attempt.reference, checkoutUrl };
+          }
+        }
+
+        // Two clicks at once share this reference, so they open the same checkout
+        const reference = `${reg.reference}-${attempts.length + 1}`;
+        const init = await paymentService.initializePayment({
+          reference,
+          amount: reg.amount,
+          currency: reg.currency as Currency,
+          email: reg.email,
+          customerName: reg.fullName,
+          successUrl: `${appUrl}/academy/register?reference=${encodeURIComponent(reference)}&checkout=success`,
+          cancelUrl: `${appUrl}/account`,
+          metadata: {
+            shared_soundz_kind: "registration",
+            shared_soundz_entity_id: reg.id,
+          },
+        });
+        const now = new Date().toISOString();
+        await db
+          .insert(payments)
+          .values({
+            id: `pay_${crypto.randomUUID().slice(0, 12)}`,
+            reference,
+            kind: "registration",
+            entityId: reg.id,
+            provider: "bachs",
+            providerCheckoutId: init.checkoutId ?? "",
+            currency: reg.currency,
+            amount: reg.amount,
+            status: "pending",
+            customerEmail: reg.email,
+            customerName: reg.fullName,
+            metadata: JSON.stringify({
+              programmeTitle: prog.title,
+              instrument: prog.instrument,
+              tier: prog.tier,
+              checkoutUrl: init.checkoutUrl,
+            }),
+            createdAt: now,
+          })
+          .onConflictDoNothing();
+        if (last) await markPaymentFailed(last);
+        await db
+          .update(registrations)
+          .set({ paymentStatus: "pending", updatedAt: now })
+          .where(and(eq(registrations.id, reg.id), ne(registrations.paymentStatus, "paid")));
+        return { status: "pending" as const, reference, checkoutUrl: init.checkoutUrl };
+      } catch (err) {
+        if (err instanceof PaymentsUnavailableError) return status(503, { error: err.message });
+        if (err instanceof BachsApiError) {
+          return status(err.retryable ? 503 : 502, {
+            error: "We could not open the payment page right now. Please try again shortly.",
+          });
+        }
+        throw err;
+      }
     })
 
     // Student accepts suggested lesson times, or asks for different ones
