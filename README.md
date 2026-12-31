@@ -45,7 +45,7 @@ Cloudflare serves the pages, and one Durable Object runs the API with its own bu
 
 1. In the [Cloudflare dashboard](https://dash.cloudflare.com), open **Workers & Pages**, choose **Create**, and import this repository. Keep the project name `shared-soundz`, set the build command to `bun run test`, and keep `npx wrangler deploy` as the deploy command.
 2. In the Worker's **Settings, Variables and Secrets**, add these as **Secret**: `APP_URL`, `ADMIN_PASSWORD` (at least 12 characters), `BACHS_API_KEY`, `BACHS_WEBHOOK_SECRET`, `BREVO_API_KEY`, `SMTP_FROM` (a sender confirmed in Brevo) and `ADMIN_NOTIFICATION_EMAIL`. Deploy the change.
-3. In **Settings, Domains & Routes**, add the domain. Set `APP_URL` to it, and register `${APP_URL}/api/payments/webhooks/bachs` with Bachs.
+3. In **Settings, Domains & Routes**, add the domain. Set `APP_URL` to it, change `siteUrl` in `apps/web/vite.config.ts` (used in link previews), and register `${APP_URL}/api/payments/webhooks/bachs` with Bachs.
 
 **Never delete the Worker, and never remove the `migrations` entry or the `Site` class: they hold the live database.** Download a backup from the admin dashboard regularly. On Cloudflare it is an `.sql` file, which `sqlite3 restored.db < backup.sql` turns back into a database. Uploaded files are not part of it.
 
