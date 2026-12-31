@@ -156,6 +156,35 @@ describe("paying later from the account", () => {
     });
   });
 
+  test("waits when an older open checkout has no saved address", async () => {
+    const dbPath = join(dir, "older-checkout.db");
+    let created = 0;
+    const app = await newApp({
+      dbPath,
+      bachs: {
+        apiKey: "sk_sandbox_test",
+        webhookSecret: "",
+        fetch: async (_url, init) => {
+          if (init?.method !== "POST") {
+            return Response.json({ checkout_id: "chk_old", status: "open", payment_status: "unpaid", amount: "85000.00", currency: "NGN" });
+          }
+          created += 1;
+          return Response.json(
+            { checkout_id: "chk_old", checkout_url: "https://checkout.bachs.io/c/chk_old", expires_at: "2099-01-01T00:00:00.000Z" },
+            { status: 201 },
+          );
+        },
+      },
+    });
+    const cookie = await signUp(app, "older@example.com");
+    const id = (await call(app, "POST", "/api/registrations", enrolment(), cookie)).data.registrationId;
+    const sqlite = new Database(dbPath);
+    sqlite.exec("UPDATE payments SET metadata = '{}'");
+    sqlite.close();
+    expect((await pay(app, id, cookie)).status).toBe(503);
+    expect(created).toBe(1);
+  });
+
   test("a cancelled enrolment cannot be paid for", async () => {
     const app = await newApp();
     const cookie = await signUp(app, "gone@example.com");

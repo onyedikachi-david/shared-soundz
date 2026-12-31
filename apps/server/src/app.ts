@@ -1561,6 +1561,11 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
             return { status: "paid" as const, reference: attempt.reference };
           }
           const { checkoutUrl } = JSON.parse(attempt.metadata) as { checkoutUrl?: string | null };
+          if (earlier.pending && !checkoutUrl) {
+            return status(503, {
+              error: "An earlier payment page is still open. Please try again in an hour.",
+            });
+          }
           if (earlier.pending && checkoutUrl) {
             return { status: "pending" as const, reference: attempt.reference, checkoutUrl };
           }

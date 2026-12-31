@@ -189,6 +189,13 @@ export function AccountPage() {
 
   useEffect(() => rememberVerificationToken(), []);
 
+  // Pressing Back on the payment page can bring this page back exactly as it was left
+  useEffect(() => {
+    const reset = () => setPaying(false);
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
+
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["account-overview"],
     queryFn: () => apiFetch<AccountOverview>("/api/account/overview"),
@@ -216,6 +223,7 @@ export function AccountPage() {
   const timesOpen =
     activeReg?.paymentStatus === "paid" &&
     activeReg.enrolmentStatus !== "cancelled" &&
+    activeReg.enrolmentStatus !== "completed" &&
     activeReg.scheduleStatus !== "approved";
   const suggested = timesOpen && activeReg.scheduleStatus === "proposed";
   const lessonZone = safeZone(activeReg?.timezone);
@@ -238,8 +246,8 @@ export function AccountPage() {
   }, [sessions]);
 
   const finished =
-    sessions.length > 0 &&
-    (activeReg?.enrolmentStatus === "completed" ||
+    activeReg?.enrolmentStatus === "completed" ||
+    (sessions.length > 0 &&
       sessions.every((s) => s.studentMarkedDone || Date.parse(s.scheduledEnd) < Date.now()));
 
   useEffect(() => {
@@ -996,11 +1004,11 @@ export function AccountPage() {
                     })}
                   </ol>
                 </section>
-              ) : unpaid || cancelled ? (
+              ) : unpaid || cancelled || finished ? (
                 <section className="space-y-5">
                   <h2 className="h-section">Your lessons</h2>
                   <p className="text-[18px] text-[var(--ink-2)] max-w-[44ch] leading-relaxed">
-                    {cancelled
+                    {!unpaid
                       ? "No lessons are booked for this course."
                       : "Your timetable appears here once you have paid and we have confirmed a teacher."}
                   </p>
