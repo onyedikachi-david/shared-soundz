@@ -9,22 +9,18 @@ import {
 } from "@/lib/api.ts";
 import { AppLink } from "@/components/StudioPrimitives.tsx";
 import { Select } from "@/components/Select.tsx";
+import { LessonWeekPicker } from "@/components/LessonWeekPicker.tsx";
 import { useApp } from "@/lib/context.tsx";
-
-const PRIORITY_TIMEZONES = [
-  "Africa/Lagos",
-  "Europe/London",
-  "America/New_York",
-  "America/Chicago",
-  "America/Los_Angeles",
-  "America/Toronto",
-  "Europe/Berlin",
-  "Europe/Paris",
-  "Asia/Dubai",
-  "Africa/Johannesburg",
-  "Africa/Nairobi",
-  "Australia/Sydney",
-];
+import {
+  detectTimezone,
+  formatDays,
+  formatStartTime,
+  isTimezone,
+  PRIORITY_TIMEZONES,
+  scheduleOf,
+  slotsFromQuery,
+  type LessonSlots,
+} from "@/lib/schedule.ts";
 
 function buildTimezoneList(): string[] {
   try {
@@ -37,30 +33,11 @@ function buildTimezoneList(): string[] {
   }
 }
 
-function detectInitialTimezone(): string {
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (tz) return tz;
-  } catch {
-    // Fallback
-  }
-  return "Africa/Lagos";
-}
-
 export function RegisterPage() {
   const { bootstrap, currency, setCurrency, user } = useApp();
   const programmes = bootstrap?.programmes ?? [];
 
   const timezones = useMemo(() => buildTimezoneList(), []);
-  const timezoneOptions = useMemo(
-    () =>
-      timezones.map((tz) => ({
-        value: tz,
-        label: tz,
-        keywords: tz.replace(/[_/]/g, " "),
-      })),
-    [timezones],
-  );
   const experienceOptions = useMemo(
     () => [
       { value: "Complete beginner (0–6 months)", label: "Complete beginner (0–6 months)" },
@@ -86,6 +63,8 @@ export function RegisterPage() {
 
   const queryParams = useMemo(() => new URLSearchParams(window.location.search), []);
   const queryProgId = queryParams.get("programme") || "";
+  const linkTimezone = queryParams.get("tz") || "";
+  const queryTimezone = isTimezone(linkTimezone) ? linkTimezone : "";
   const returnReference = queryParams.get("reference") || "";
   const returnCheckoutState = queryParams.get("checkout") || "";
 
@@ -107,10 +86,23 @@ export function RegisterPage() {
   const [email, setEmail] = useState(user?.email ?? "");
   const [phone, setPhone] = useState(user?.phone ?? "");
   const [country, setCountry] = useState(user?.country ?? "");
-  const [timezone, setTimezone] = useState<string>(() => user?.timezone || detectInitialTimezone());
+  const [timezone, setTimezone] = useState<string>(
+    () => queryTimezone || user?.timezone || detectTimezone(),
+  );
+  const timezoneOptions = useMemo(
+    () =>
+      // Browsers can report a zone that is missing from their own list, such as "UTC"
+      [...new Set([timezone, ...timezones])].map((tz) => ({
+        value: tz,
+        label: tz,
+        keywords: tz.replace(/[_/]/g, " "),
+      })),
+    [timezones, timezone],
+  );
   const [previousExperience, setPreviousExperience] = useState("Complete beginner (0–6 months)");
-  const [preferredDays, setPreferredDays] = useState("");
-  const [preferredTime, setPreferredTime] = useState("");
+  const [slots, setSlots] = useState<LessonSlots>(() => slotsFromQuery(queryParams));
+  const preferredDays = formatDays(slots.days);
+  const preferredTime = slots.hour === null ? "" : formatStartTime(slots.hour);
   const [additionalInfo, setAdditionalInfo] = useState("");
 
   // Hydrate student profile fields when user loads asynchronously
@@ -122,8 +114,8 @@ export function RegisterPage() {
     setEmail((v) => v || user.email || "");
     setPhone((v) => v || user.phone || "");
     setCountry((v) => v || user.country || "");
-    if (user.timezone) setTimezone(user.timezone);
-  }, [user]);
+    if (user.timezone && !queryTimezone) setTimezone(user.timezone);
+  }, [user, queryTimezone]);
 
   const [submitting, setSubmitting] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -235,16 +227,30 @@ export function RegisterPage() {
   );
   const selectedProgramme =
     programmes.find((p) => p.id === programmeId) ?? instrumentProgrammes[0];
+  const schedule = selectedProgramme ? scheduleOf(selectedProgramme) : null;
+  const perWeek = schedule?.sessionsPerWeek ?? 2;
+
+  const selectProgramme = (id: string) => {
+    setProgrammeId(id);
+    const next = programmes.find((p) => p.id === id);
+    if (next) setSlots((s) => ({ ...s, days: s.days.slice(-scheduleOf(next).sessionsPerWeek) }));
+  };
 
   const handleInstrumentChange = (inst: string) => {
     setSelectedInstrument(inst);
     const first = programmes.find((p) => p.instrument.toLowerCase() === inst);
-    if (first) setProgrammeId(first.id);
+    if (first) selectProgramme(first.id);
   };
 
   const handleCreateRegistration = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProgramme) return;
+    if (slots.hour === null || slots.days.length !== perWeek) {
+      const left = perWeek - slots.days.length;
+      toast.error(`Choose ${left} more lesson ${left === 1 ? "day" : "days"} on the timetable.`);
+      document.getElementById("lesson-week")?.scrollIntoView({ block: "center" });
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await apiFetch<RegistrationResponse>("/api/registrations", {
@@ -557,7 +563,7 @@ export function RegisterPage() {
                       type="button"
                       role="radio"
                       aria-checked={active}
-                      onClick={() => setProgrammeId(p.id)}
+                      onClick={() => selectProgramme(p.id)}
                       className={`rounded-xl p-4 text-left border transition-colors cursor-pointer ${
                         active
                           ? "bg-[var(--accent-soft)] border-[var(--accent)]"
@@ -645,27 +651,18 @@ export function RegisterPage() {
                     options={experienceOptions}
                   />
                 </Field>
-                <Field label="Preferred Lesson Days *">
-                  <input
-                    required
-                    value={preferredDays}
-                    onChange={(e) => setPreferredDays(e.target.value)}
-                    placeholder="e.g. Tuesday & Thursday"
-                    className="conservatory-input"
-                  />
-                </Field>
-                <Field label="Preferred Lesson Time (local) *">
-                  <input
-                    required
-                    value={preferredTime}
-                    onChange={(e) => setPreferredTime(e.target.value)}
-                    placeholder="e.g. 6:00 PM local time"
-                    className="conservatory-input"
-                  />
-                </Field>
               </div>
 
-              <Field label="Additional Information (Goals, student age, or exam targets)">
+              <div id="lesson-week" className="py-3">
+                <LessonWeekPicker
+                  slots={slots}
+                  onChange={setSlots}
+                  perWeek={perWeek}
+                  minutes={schedule?.allottedMinutes ?? 45}
+                />
+              </div>
+
+              <Field label="Additional Information (Goals, student age, exam targets, or other times you need)">
                 <textarea
                   rows={3}
                   value={additionalInfo}

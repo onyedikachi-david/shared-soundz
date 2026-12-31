@@ -1,0 +1,164 @@
+import { parseProgrammeSchedule } from "@shared-soundz/core";
+import type { ProgrammeDto } from "./api.ts";
+
+/** Days and start times students can ask for. Edit these to match real teaching hours. */
+export const LESSON_DAYS = [1, 2, 3, 4, 5, 6];
+export const DAY_PARTS = [
+  { id: "morning", label: "Morning", hours: [8, 9, 10, 11] },
+  { id: "afternoon", label: "Afternoon", hours: [12, 13, 14, 15] },
+  { id: "evening", label: "Evening", hours: [16, 17, 18, 19, 20] },
+] as const;
+
+const LESSON_HOURS: number[] = DAY_PARTS.flatMap((p) => [...p.hours]);
+export const DAY_NAMES = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
+export const PRIORITY_TIMEZONES = [
+  "Africa/Lagos",
+  "Europe/London",
+  "America/New_York",
+  "America/Chicago",
+  "America/Los_Angeles",
+  "America/Toronto",
+  "Europe/Berlin",
+  "Europe/Paris",
+  "Asia/Dubai",
+  "Africa/Johannesburg",
+  "Africa/Nairobi",
+  "Australia/Sydney",
+];
+
+export const SCHOOL_TIMEZONE = "Africa/Lagos";
+
+export interface LessonSlots {
+  days: number[];
+  hour: number | null;
+}
+
+export function detectTimezone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || SCHOOL_TIMEZONE;
+}
+
+export function isTimezone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: tz });
+    return tz !== "";
+  } catch {
+    return false;
+  }
+}
+
+export function scheduleOf(p: Pick<ProgrammeDto, "duration" | "lessonFrequency">) {
+  return parseProgrammeSchedule(p.duration, p.lessonFrequency);
+}
+
+const joinWords = (words: string[]) =>
+  words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+
+const inWeekOrder = (days: number[]) => [...days].sort((a, b) => a - b);
+
+/** "Tuesday and Thursday", the wording the server reads back into weekdays. */
+export const formatDays = (days: number[], suffix = "") =>
+  joinWords(inWeekOrder(days).map((d) => DAY_NAMES[d] + suffix));
+
+export const formatHour = (hour: number) => `${hour % 12 || 12}${hour < 12 ? "am" : "pm"}`;
+
+/** "6:00 PM", the wording the server reads back into a start time. */
+export const formatStartTime = (hour: number) =>
+  `${hour % 12 || 12}:00 ${hour < 12 ? "AM" : "PM"}`;
+
+/**
+ * Pressing a free slot moves the shared start time there and adds the day, letting go of the
+ * day chosen first once the week is full. Pressing a chosen slot removes it.
+ */
+export function pressSlot(slots: LessonSlots, day: number, hour: number, perWeek: number): LessonSlots {
+  if (slots.hour === hour && slots.days.includes(day)) {
+    return { ...slots, days: slots.days.filter((d) => d !== day) };
+  }
+  const days = slots.days.includes(day) ? slots.days : [...slots.days, day];
+  return { hour, days: days.slice(-perWeek) };
+}
+
+/** Trims or tops up the chosen days to match a programme's lessons per week. */
+export function fitDays(days: number[], perWeek: number): number[] {
+  const fitted = days.slice(-perWeek);
+  for (const d of [2, 4, 6, 1, 3, 5]) {
+    if (fitted.length < perWeek && !fitted.includes(d)) fitted.push(d);
+  }
+  return fitted;
+}
+
+function wallClock(at: Date, timeZone: string): number {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+    })
+      .formatToParts(at)
+      .map((p) => [p.type, Number(p.value)]),
+  ) as Record<"year" | "month" | "day" | "hour" | "minute", number>;
+  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+}
+
+/** What the next lesson's start time reads as on a clock in Lagos, or null when it is the same. */
+export function timeInLagos(
+  slots: LessonSlots,
+  timeZone: string,
+  now = new Date(),
+): string | null {
+  const { hour } = slots;
+  if (hour === null || slots.days.length === 0) return null;
+  const today = new Date(wallClock(now, timeZone));
+  let ahead = 1;
+  while (!slots.days.includes((today.getUTCDay() + ahead) % 7)) ahead++;
+  const wanted = Date.UTC(
+    today.getUTCFullYear(),
+    today.getUTCMonth(),
+    today.getUTCDate() + ahead,
+    hour,
+  );
+  // Two passes settle the offset on either side of a clock change
+  let instant = wanted;
+  for (let i = 0; i < 2; i++) instant += wanted - wallClock(new Date(instant), timeZone);
+
+  const lagos = new Date(wallClock(new Date(instant), SCHOOL_TIMEZONE));
+  if (lagos.getTime() === wanted) return null;
+  const minutes = lagos.getUTCMinutes();
+  const h = lagos.getUTCHours();
+  const clock = minutes
+    ? `${h % 12 || 12}:${String(minutes).padStart(2, "0")}${h < 12 ? "am" : "pm"}`
+    : formatHour(h);
+  const shift = lagos.getUTCDate() - new Date(wanted).getUTCDate();
+  if (shift === 0) return clock;
+  return `${clock} the ${lagos.getTime() > wanted ? "next" : "previous"} day`;
+}
+
+export function registerLink(programmeId: string, slots: LessonSlots, timeZone: string): string {
+  const q = new URLSearchParams({ programme: programmeId, tz: timeZone });
+  if (slots.days.length) q.set("days", inWeekOrder(slots.days).join("-"));
+  if (slots.hour !== null) q.set("time", String(slots.hour));
+  return `/academy/register?${q}`;
+}
+
+/** Reads the choices made on the homepage back out of an enrolment link. */
+export function slotsFromQuery(q: URLSearchParams): LessonSlots {
+  const hour = q.has("time") ? Number(q.get("time")) : null;
+  return {
+    days: [...new Set((q.get("days") ?? "").split("-").map(Number))].filter((d) =>
+      LESSON_DAYS.includes(d),
+    ),
+    hour: hour !== null && LESSON_HOURS.includes(hour) ? hour : null,
+  };
+}

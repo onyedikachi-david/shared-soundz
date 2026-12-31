@@ -11,7 +11,7 @@
     "build": "bun run --filter @shared-soundz/web build && bun run --filter @shared-soundz/server build",
     "start": "bun run --filter @shared-soundz/server start",
     "seed": "bun run --filter @shared-soundz/db seed",
-    "test": "bun run --filter @shared-soundz/server test",
+    "test": "bun run --filter '@shared-soundz/{server,web}' test",
     "typecheck": "tsc --build --pretty false"
   },
   "workspaces": {

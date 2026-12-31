@@ -77,15 +77,14 @@ export function Layout({ children }: { children: ReactNode }) {
         Skip to main content
       </a>
 
-      {/* Calm Conservatory Header */}
-      <header className="sticky top-0 z-40 bg-[var(--canvas)]/96 border-b border-[var(--line)]">
-        <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-10 h-16 grid grid-cols-[1fr_auto] lg:grid-cols-[1fr_auto_1fr] items-center gap-4">
+      <header className="sticky top-0 z-40 bg-[var(--pear)]">
+        <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-16 h-16 grid grid-cols-[1fr_auto] lg:grid-cols-[1fr_auto_1fr] items-center gap-4">
           <AppLink
             to="/"
             className="inline-flex items-center gap-2.5 justify-self-start text-left"
           >
             <BrandMark size={28} />
-            <span className="font-editorial text-[19px] font-medium tracking-[-0.015em] whitespace-nowrap text-[var(--ink)]">
+            <span className="font-editorial text-[24px] whitespace-nowrap text-[var(--ink)]">
               Shared Soundz
             </span>
           </AppLink>
@@ -101,10 +100,10 @@ export function Layout({ children }: { children: ReactNode }) {
                   key={item.to}
                   to={item.to}
                   aria-current={active ? "page" : undefined}
-                  className={`px-3.5 py-2 rounded-full text-[13.5px] font-medium whitespace-nowrap transition-colors ${
+                  className={`px-3.5 py-2 rounded-full text-[15px] font-medium whitespace-nowrap transition-colors ${
                     active
                       ? "bg-[var(--surface)] text-[var(--ink)] border border-[var(--line-strong)]"
-                      : "text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] border border-transparent"
+                      : "text-[var(--ink)] hover:bg-[var(--surface)]/60 border border-transparent"
                   }`}
                 >
                   {item.label}
@@ -169,7 +168,7 @@ export function Layout({ children }: { children: ReactNode }) {
             ) : (
               <AppLink
                 to="/login"
-                className="hidden lg:inline-flex items-center h-10 whitespace-nowrap rounded-full bg-[var(--stage)] text-[var(--ink-on-dark)] px-4 text-[13px] font-medium hover:bg-[#292825] transition-colors"
+                className="hidden lg:inline-flex items-center h-10 whitespace-nowrap rounded-full bg-[var(--stage)] text-[var(--ink-on-dark)] px-4 text-[13px] font-medium hover:bg-[var(--stage-elevated)] transition-colors"
               >
                 Sign in
               </AppLink>
@@ -324,18 +323,18 @@ export function Layout({ children }: { children: ReactNode }) {
         {children}
       </main>
 
-      {/* Calm Conservatory Footer (with clearance for bottom-right help trigger) */}
-      <footer className="border-t border-[var(--line)] bg-[var(--surface)] pt-12 pb-20 md:py-14">
-        <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-10 space-y-8">
+      {/* Footer (with clearance for bottom-right help trigger) */}
+      <footer className="bg-[var(--stage)] text-[var(--ink-on-dark)] pt-12 pb-20 md:py-14">
+        <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-16 space-y-8">
           <div className="flex flex-wrap items-start justify-between gap-8">
             <div className="space-y-2 max-w-sm">
               <div className="inline-flex items-center gap-2.5">
-                <BrandMark size={26} />
-                <span className="font-editorial text-[20px] text-[var(--ink)]">
+                <BrandMark size={26} inverted />
+                <span className="font-editorial text-[20px] text-[var(--ink-on-dark)]">
                   Shared Soundz Musical Consult
                 </span>
               </div>
-              <p className="text-[13.5px] text-[var(--ink-muted)] leading-relaxed">
+              <p className="text-[13.5px] text-[var(--ink-on-dark-muted)] leading-relaxed">
                 {settings.tagline || BRAND.tagline}.{" "}
                 {settings.location || BRAND.defaultLocation}.
               </p>
@@ -361,7 +360,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 <AppLink
                   key={l.to}
                   to={l.to}
-                  className="text-[var(--ink-2)] hover:text-[var(--accent)] underline underline-offset-4 decoration-[var(--line-strong)] hover:decoration-[var(--accent)] transition-colors whitespace-nowrap"
+                  className="text-[var(--ink-on-dark)] hover:text-[var(--pear)] underline underline-offset-4 decoration-[var(--ink-on-dark-muted)] hover:decoration-[var(--pear)] transition-colors whitespace-nowrap"
                 >
                   {l.label}
                 </AppLink>
@@ -370,26 +369,26 @@ export function Layout({ children }: { children: ReactNode }) {
                 href={whatsappUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="text-[var(--ink-2)] hover:text-[var(--accent)] underline underline-offset-4 decoration-[var(--line-strong)] hover:decoration-[var(--accent)] whitespace-nowrap"
+                className="text-[var(--ink-on-dark)] hover:text-[var(--pear)] underline underline-offset-4 decoration-[var(--ink-on-dark-muted)] hover:decoration-[var(--pear)] whitespace-nowrap"
               >
                 WhatsApp
               </a>
             </nav>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-6 border-t border-[var(--line)] text-[13px] text-[var(--ink-muted)]">
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-6 border-t border-[var(--line-dark)] text-[13px] text-[var(--ink-on-dark-muted)]">
             <span>© {new Date().getFullYear()} Shared Soundz Musical Consult</span>
             <div className="flex items-center gap-5">
               <a
                 href={`mailto:${settings.businessEmail || BRAND.defaultEmail}`}
-                className="hover:text-[var(--ink)] transition-colors"
+                className="hover:text-[var(--pear)] transition-colors"
               >
                 {settings.businessEmail || BRAND.defaultEmail}
               </a>
               <button
                 type="button"
                 onClick={scrollToTop}
-                className="inline-flex items-center gap-1.5 text-[var(--ink-2)] hover:text-[var(--ink)] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-[var(--ink-on-dark)] hover:text-[var(--pear)] transition-colors cursor-pointer"
               >
                 <ArrowUp className="h-3.5 w-3.5" />
                 Back to top
@@ -400,7 +399,7 @@ export function Layout({ children }: { children: ReactNode }) {
       </footer>
 
       {/* Compact, Non-Occluding Help & Concierge Trigger */}
-      <FloatingSupport whatsappUrl={whatsappUrl} />
+      <FloatingSupport whatsappUrl={whatsappUrl} waitForScroll={cleanPath === "/"} />
     </div>
   );
 }
@@ -411,7 +410,23 @@ interface ChatMsg {
   links?: Array<{ label: string; to: string }>;
 }
 
-function FloatingSupport({ whatsappUrl }: { whatsappUrl: string }) {
+function FloatingSupport({
+  whatsappUrl,
+  waitForScroll,
+}: {
+  whatsappUrl: string;
+  /** Stay out of the way of the homepage piano until the visitor scrolls past it. */
+  waitForScroll: boolean;
+}) {
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    if (!waitForScroll) return;
+    const onScroll = () => setScrolled(window.scrollY > window.innerHeight * 0.6);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [waitForScroll]);
+
   const { navigate } = useApp();
   const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
@@ -466,7 +481,10 @@ function FloatingSupport({ whatsappUrl }: { whatsappUrl: string }) {
   };
 
   return (
-    <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2.5">
+    <div
+      hidden={waitForScroll && !scrolled && !open}
+      className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2.5 [&[hidden]]:hidden"
+    >
       <AnimatePresence initial={false}>
         {open && (
           <motion.div
@@ -611,7 +629,7 @@ function FloatingSupport({ whatsappUrl }: { whatsappUrl: string }) {
         onClick={() => setOpen((o) => !o)}
         aria-label={open ? "Close Conservatory Desk" : "Open Conservatory Desk"}
         aria-expanded={open}
-        className="inline-flex items-center gap-2 h-11 rounded-full bg-[var(--stage)] text-[var(--ink-on-dark)] px-4 text-[13px] font-medium border border-white/12 hover:bg-[#292825] transition-colors cursor-pointer"
+        className="inline-flex items-center gap-2 h-11 rounded-full bg-[var(--stage)] text-[var(--ink-on-dark)] px-4 text-[13px] font-medium border border-white/12 hover:bg-[var(--stage-elevated)] transition-colors cursor-pointer"
         style={{ boxShadow: "var(--shadow-popover)" }}
       >
         <HelpCircle className="h-4 w-4 text-[var(--champagne)]" strokeWidth={1.9} />

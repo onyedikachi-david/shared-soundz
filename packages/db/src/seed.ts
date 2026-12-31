@@ -623,7 +623,7 @@ export async function seedDatabase(db: SharedSoundzDb, options: SeedOptions = {}
       brandName: "Shared Soundz Musical Consult",
       tagline: "Enriching lives with soundz",
       heroEyebrow: "Online Music Academy / Instrument House / Educator Guild",
-      heroHeadline: "Master piano & violin from anywhere in the world.",
+      heroHeadline: "Piano and violin, with someone listening",
       heroSubheadline:
         "Live 1-on-1 conservatory-grade online lessons, technician-vetted instruments delivered across Nigeria & the diaspora, and a home for exceptional music educators.",
       aboutHeading: "Built for musical excellence across Nigeria and the global diaspora.",

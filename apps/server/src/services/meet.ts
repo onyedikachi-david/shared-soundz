@@ -1,4 +1,5 @@
 import { asc, eq } from "drizzle-orm";
+import { parseProgrammeSchedule } from "@shared-soundz/core";
 import {
   lessonSessions,
   type programmes,
@@ -69,23 +70,6 @@ const VIOLIN_TOPICS = [
   "Dress Rehearsal — Full Term Programme",
   "End-of-Term Virtual Showcase & Certificate Review",
 ];
-
-export function parseProgrammeSchedule(duration: string, lessonFrequency: string) {
-  const weeksMatch = duration.match(/(\d+)\s*week/i);
-  const perWeekMatch = lessonFrequency.match(/(\d+)\s*session/i);
-  const minsMatch = lessonFrequency.match(/(\d+)\s*min/i);
-
-  const weeks = weeksMatch ? Math.min(24, Math.max(4, Number(weeksMatch[1]))) : 12;
-  const sessionsPerWeek = perWeekMatch ? Math.min(5, Math.max(1, Number(perWeekMatch[1]))) : 2;
-  const allottedMinutes = minsMatch ? Math.min(120, Math.max(30, Number(minsMatch[1]))) : 45;
-
-  return {
-    weeks,
-    sessionsPerWeek,
-    allottedMinutes,
-    totalSessions: weeks * sessionsPerWeek,
-  };
-}
 
 export function parsePreferredDays(preferredDays: string, targetCount: number): number[] {
   const found: number[] = [];

@@ -2,36 +2,35 @@
 
 ## Visual Direction
 
-**Calm Conservatory Editorial.** Rooted in archival sheet music, ebony concert instruments, spruce soundboards, and antique brass hardware. The same restrained palette, typographic scale, hairline dividers, and accessible form language govern every surface — public marketing pages, student studio (`/account`), and operations dashboard (`/admin`).
+**Cut paper.** Torn, layered coloured paper in pear yellow, blue, coral, sugar blue and ink, with rounded lettering. The homepage carries the full expression: a playable paper piano, a stepped term, a weekly timetable and torn sheets. Every other page, including `/account` and `/admin`, uses the same colours, lettering and buttons with plain cards, so forms and tables stay calm.
+
+## Files
+
+| File | Holds |
+|---|---|
+| `src/styles/studio.css` | Site-wide tokens, buttons, inputs and the lesson timetable |
+| `src/styles/home.css` | Homepage only, scoped under `.home` with its own tokens |
+| `src/styles/torn.css` | Generated torn outlines (`--t*`, `--b*`, `--s*`, `--p*`) and paper textures |
+| `src/lib/schedule.ts` | Lesson days, start times and time-zone wording |
 
 ## Color Tokens (`src/styles/studio.css`)
 
-| Role | Token | Value | Usage |
-|---|---|---|---|
-| Canvas | `--canvas` | `#f8f8f6` | Primary page background (archival alabaster paper) |
-| Surface | `--surface` | `#ffffff` | Folio cards, tables, modals, form containers |
-| Subtle Surface | `--surface-subtle` | `#efefeb` | Tab tracks, hover fills, skeletons, disabled inputs |
-| Dark Stage | `--stage` | `#141413` | Concert stage panels, checkout rails, student hero, instrument decks |
-| Dark Elevated | `--stage-elevated` | `#1e1d1b` | Secondary panels on dark stages (never decorative frosted glass) |
-| Primary Ink | `--ink` | `#141413` | Primary copy & headings (>16:1 on `--canvas`) |
-| Secondary Ink | `--ink-2` | `#3a3935` | Supporting body text (>10:1 on `--canvas`) |
-| Muted Ink | `--ink-muted` | `#5c5a54` | Metadata, captions, placeholders (>6.5:1 on `--canvas`) |
-| Primary Accent | `--accent` / `--accent-hover` | `#234d3e` / `#1a3b2f` | Primary CTAs, active confirmations, focus rings (Conservatory Spruce) |
-| Accent Tint | `--accent-soft` | `#e9f0ed` | Selected states, inspection callouts |
-| Warm Accent | `--brass` / `--brass-soft` | `#8c6230` / `#f5efe6` | Editorial labels, category accents (5.2:1 on `--canvas`) |
-| Dark-Stage Highlight | `--champagne` | `#e6d5bc` | Primary CTA & highlights on `--stage` dark panels |
-| Status: OK | `--status-ok` / `--status-ok-soft` | `#1f5c47` / `#e8f3ee` | Paid, confirmed, active, verified |
-| Status: Warn | `--status-warn` / `--status-warn-soft` | `#8a5a18` / `#f8f1e3` | Pending, awaiting payment, low stock |
-| Status: Danger | `--status-danger` / `--status-danger-soft` | `#a62c22` / `#faeae8` | Errors, failed payments, destructive confirm |
-| Hairlines | `--line` / `--line-strong` / `--line-dark` | `rgba(20,20,19,0.12)` / `0.24` / `rgba(248,248,246,0.15)` | Structural borders and row dividers |
+| Role | Token | Usage |
+|---|---|---|
+| Paper | `--canvas`, `--surface`, `--surface-subtle` | Page, cards, hover fills and empty timetable slots |
+| Ink | `--stage`, `--ink`, `--ink-2`, `--ink-muted` | Dark panels, footer, text |
+| Pear | `--pear`, `--champagne` | Header, homepage hero, highlights and buttons on dark panels |
+| Blue | `--accent`, `--accent-hover`, `--accent-soft`, `--brass` | Links, focus rings, selected states, small labels |
+| Coral | `--coral` | Chosen lesson slots and the next piano key |
+| Sugar | `--sugar` | Second sheet colour, slot hover |
+| Status | `--status-ok`, `--status-warn`, `--status-danger` and `-soft` pairs | Paid, pending, errors |
 
-**Rule:** Always reference semantic CSS variables rather than hardcoded hex values.
+**Rule:** Always reference semantic CSS variables rather than literal colours.
 
 ## Typography
 
-- **Editorial Serif (`--font-serif` / `.font-editorial`):** `Newsreader Variable` (`letter-spacing: -0.02em`, `font-optical-sizing: auto`) for page `<h1>` titles, section `<h2>` headings, and programme/instrument titles.
-- **UI & Body Sans (`--font-sans`):** `DM Sans Variable` for navigation, paragraphs (`65ch` measure), forms, and tables.
-- **Data & Timecode Mono (`--font-mono` / `.font-data`):** `IBM Plex Mono` with `font-variant-numeric: tabular-nums`, reserved strictly for prices, references, durations, bar counters, and timestamps — never as decorative uppercase eyebrows.
+- **One family:** `Gabarito Variable` for headings, body and figures. `.font-editorial` sets heading weight; `.font-data` sets tabular figures.
+- **Naira:** Gabarito has no ₦, so that one character falls back to `Archivo Variable`. Keep Archivo second in `--font-sans`.
 - **Hierarchy:** One `<h1>` per active view, always visually larger than `<h2>` section headings; never place `<h2>` before `<h1>`.
 
 ## Primitives & Interaction Standards

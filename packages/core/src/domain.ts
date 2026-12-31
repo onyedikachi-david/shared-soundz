@@ -132,3 +132,21 @@ export function slugify(input: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 }
+
+/** Reads weeks, lessons per week and lesson length out of a programme's wording. */
+export function parseProgrammeSchedule(duration: string, lessonFrequency: string) {
+  const weeksMatch = duration.match(/(\d+)\s*week/i);
+  const perWeekMatch = lessonFrequency.match(/(\d+)\s*session/i);
+  const minsMatch = lessonFrequency.match(/(\d+)\s*min/i);
+
+  const weeks = weeksMatch ? Math.min(24, Math.max(4, Number(weeksMatch[1]))) : 12;
+  const sessionsPerWeek = perWeekMatch ? Math.min(5, Math.max(1, Number(perWeekMatch[1]))) : 2;
+  const allottedMinutes = minsMatch ? Math.min(120, Math.max(30, Number(minsMatch[1]))) : 45;
+
+  return {
+    weeks,
+    sessionsPerWeek,
+    allottedMinutes,
+    totalSessions: weeks * sessionsPerWeek,
+  };
+}
