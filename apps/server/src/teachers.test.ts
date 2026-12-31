@@ -203,6 +203,16 @@ describe("teacher pay", () => {
     const statements = async () => (await teacher.t("GET", "/me")).data.statements as any[];
     const total = (await statements()).reduce((n, s) => n + s.net, 0);
     expect(total).toBe(price - Math.ceil(price * 0.25));
+    // The school must leave the whole term's pay in Bachs, and that of a course with no teacher yet
+    const owed = async () => (await call(app, "GET", "/api/admin/money", undefined, admin)).data.owedToTeachers;
+    expect(await owed()).toEqual({ NGN: total });
+    const other = await signUp(app, "waiting@example.com");
+    const waiting = (await book(other, teacher.id, { teacherId: undefined })).data;
+    expect((await pay(waiting.reference)).status).toBe(200);
+    expect(await owed()).toEqual({ NGN: total + price - Math.ceil(price * 0.5) });
+    sql(`UPDATE registrations SET payment_status = 'refunded' WHERE reference = '${waiting.reference}'`);
+    sql(`UPDATE payments SET status = 'refunded' WHERE reference = '${waiting.reference}'`);
+    expect(await owed()).toEqual({ NGN: total });
     expect((await statements()).reduce((n, s) => n + s.gross, 0)).toBe(price);
 
     // Pretend the first two lessons were in a month that is over
@@ -237,6 +247,7 @@ describe("teacher pay", () => {
     expect((await settle("failed")).status).toBe(200);
     expect((await withdraw()).status).toBe(200);
     expect((await settle("paid")).status).toBe(200);
+    expect(await owed()).toEqual({ NGN: total - asked.net });
     expect((await settle("paid")).status).toBe(409);
     expect((await withdraw()).status).toBe(409);
     expect((await call(app, "DELETE", `/api/admin/teachers/${teacher.id}`, undefined, admin)).status).toBe(409);

@@ -63,6 +63,7 @@ import {
   isWithdrawn,
   monthOf,
   PLATFORM_PERCENT_KEY,
+  owedToTeachers,
   platformPercent,
   teacherStatements,
 } from "./services/earnings.ts";
@@ -99,6 +100,7 @@ import {
   reassignLessons,
   tellTeacher,
 } from "./services/teachers.ts";
+import { isTestSite } from "./services/test-site.ts";
 import { saveUploadedFile, type FileStore } from "./services/uploads.ts";
 import { teacherRoutes } from "./teacher-routes.ts";
 
@@ -767,6 +769,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
       const known = [...new Set(progRows.map((p) => p.instrument.toLowerCase()))];
 
       return {
+        testSite: isTestSite(),
         settings,
         programmes: progRows.map(serializeProgramme),
         products: prodRows.map(serializeProduct),
@@ -2979,6 +2982,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           income.sort((a, b) => b.month.localeCompare(a.month));
           return {
             statements,
+            owedToTeachers: await owedToTeachers(db, statements),
             platformPercent: percent,
             income,
             sendsWithBachs: payoutService.isAutomatic(),

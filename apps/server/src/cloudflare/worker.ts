@@ -1,6 +1,7 @@
 import { seedDatabase } from "@shared-soundz/db";
 import type { DurableStorage } from "@shared-soundz/db/durable";
 import { checkProductionConfig } from "../services/startup.ts";
+import { isTestSite, prepareTestSite } from "../services/test-site.ts";
 import app, { openSite } from "./app.ts";
 
 interface Env {
@@ -15,9 +16,10 @@ export class Site {
   constructor(state: { storage: DurableStorage; blockConcurrencyWhile(work: () => Promise<void>): void }) {
     for (const warning of checkProductionConfig(process.env).warnings) console.warn(`[config] ${warning}`);
     const db = openSite(state.storage);
-    state.blockConcurrencyWhile(() =>
-      seedDatabase(db, { production: true, adminPassword: process.env.ADMIN_PASSWORD }),
-    );
+    state.blockConcurrencyWhile(async () => {
+      await seedDatabase(db, { production: true, adminPassword: process.env.ADMIN_PASSWORD });
+      if (isTestSite()) await prepareTestSite(db, (request) => app.fetch(request));
+    });
   }
 
   fetch(request: Request) {

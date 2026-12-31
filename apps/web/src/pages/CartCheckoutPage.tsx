@@ -391,14 +391,14 @@ export function CartCheckoutPage() {
                 ? "Verifying…"
                 : `Pay ${formatMoney(pendingOrder.total, pendingOrder.currency)} Now`}
             </button>
-            {import.meta.env.DEV && pendingOrder.payment.mode === "sandbox" && (
+            {pendingOrder.payment.mode === "sandbox" && (
               <button
                 type="button"
                 disabled={verifying}
                 onClick={() => void handleVerifyPayment("failed")}
                 className="btn-secondary"
               >
-                Simulate Failed Payment (Dev)
+                Try a failed payment
               </button>
             )}
           </div>

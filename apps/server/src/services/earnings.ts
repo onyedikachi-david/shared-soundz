@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, notInArray } from "drizzle-orm";
 import { platformPercentFrom } from "@shared-soundz/core";
 import {
   lessonSessions,
@@ -153,6 +153,41 @@ export async function teacherStatements(
     else s.status = s.taught < s.lessons ? "unticked" : "ready";
   }
   return [...byKey.values()].sort((a, b) => b.month.localeCompare(a.month));
+}
+
+/**
+ * What teachers will still be paid from courses already sold, by currency: months to come, and
+ * courses still waiting for a teacher, included.
+ */
+export async function owedToTeachers(
+  db: SharedSoundzDb,
+  statements: Statement[],
+): Promise<Record<string, number>> {
+  const [unbooked, percentNow] = await Promise.all([
+    db
+      .select({ reg: registrations })
+      .from(registrations)
+      .leftJoin(lessonSessions, eq(lessonSessions.registrationId, registrations.id))
+      .where(
+        and(
+          eq(registrations.paymentStatus, "paid"),
+          notInArray(registrations.enrolmentStatus, ["cancelled", "completed"]),
+          isNull(lessonSessions.id),
+        ),
+      ),
+    platformPercent(db),
+  ]);
+  const owed: Record<string, number> = {};
+  const add = (currency: string, amount: number) => {
+    owed[currency] = (owed[currency] ?? 0) + amount;
+  };
+  for (const s of statements) {
+    if (s.status !== "paid" && s.status !== "processing") add(s.currency, s.net);
+  }
+  for (const { reg } of unbooked) {
+    add(reg.currency, reg.amount - Math.ceil((reg.amount * (reg.platformPercent ?? percentNow)) / 100));
+  }
+  return owed;
 }
 
 /** Whether the money for a lesson has already been asked for, which fixes its tick in place. */

@@ -8,6 +8,7 @@ import { QueryStateGuard, type AdminTeacherDto } from "./AdminShared.tsx";
 
 interface MoneyDto {
   statements: StatementDto[];
+  owedToTeachers: Partial<Record<Currency, number>>;
   platformPercent: number;
   sendsWithBachs: boolean;
   income: Array<{ month: string; currency: Currency; courses: number; store: number }>;
@@ -76,6 +77,27 @@ export function MoneyOverview({
                 {onTheWay} more {onTheWay === 1 ? "is" : "are"} on the way to the bank.
               </p>
             )}
+          </section>
+
+          <section className="space-y-4">
+            <h2 className="h-block">Taking your money out</h2>
+            <p className="max-w-[60ch] text-[17px]">
+              Your money is in Bachs, under Balances.{" "}
+              {data.owedToTeachers.NGN ? (
+                <>
+                  Leave at least <strong>{formatMoney(data.owedToTeachers.NGN, "NGN")}</strong> there for
+                  teachers, plus ₦50 for each withdrawal they make. You can take out the rest.
+                </>
+              ) : (
+                "No teacher is owed naira right now."
+              )}{" "}
+              {data.owedToTeachers.USD ? (
+                <>
+                  You also owe teachers <strong>{formatMoney(data.owedToTeachers.USD, "USD")}</strong>, which
+                  you pay by hand.
+                </>
+              ) : null}
+            </p>
           </section>
 
           <PercentForm key={data.platformPercent} percent={data.platformPercent} onChanged={onChanged} />

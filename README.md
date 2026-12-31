@@ -53,6 +53,30 @@ Cloudflare does not let a running server generate code, so `apps/server/src/clou
 
 To run it locally in Cloudflare's own engine, use `npx wrangler dev`.
 
+### Test site
+
+Pushes to any branch except `main` update one test site at `https://staging-shared-soundz.<your subdomain>.workers.dev`. Cloudflare gives it its own database and none of the live settings or keys. It fills itself with sample people, bookings and orders, and shows a "Test site" strip on every page.
+
+1. In the Worker's **Settings**, under **Builds**, open **Previews Base**. Turn on builds for preview branches and set the preview command to `npx wrangler preview --name staging --var TEST_PASSWORD:<at least 12 letters and digits>`. This repository is public, so keep that password out of it. Saving the command does not start a build: push, or retry the latest one. **Previews Base** only shapes previews made after the change; a branch that already has one keeps its own command, found by choosing that branch at the top of the page.
+2. If the address differs from `APP_URL` under `previews` in `wrangler.jsonc`, change it there.
+3. Optional: to test real checkout pages and withdrawals with pretend money, add a `sk_sandbox_` key as the preview secret `BACHS_API_KEY`, and `BACHS_WEBHOOK_SECRET` from a sandbox webhook. A live key turns the test site features off.
+
+Every account below uses `TEST_PASSWORD`:
+
+| Email | What it shows |
+| - | - |
+| `admin@sharedsoundz.com` | The school |
+| `teacher@example.com`, `teacher2@example.com` | Teachers with students and pay to withdraw |
+| `teacher3@example.com` | A teacher waiting for approval |
+| `parent@example.com` | Halfway through a course |
+| `student@example.com` | A lesson to confirm |
+| `waiting@example.com` | Paid, and the school must find a teacher |
+| `unpaid@example.com` | Booked but not paid |
+| `finished@example.com` | A finished term |
+| `new@example.com` | Nothing booked yet |
+
+To start again with fresh data, run `npx wrangler preview delete --name staging`, then push or retry the build.
+
 ## Free hosting on Render
 
 Render's free server runs the Docker image, and [Turso](https://turso.tech) (SQLite hosted as a service) keeps the records and uploads, because Render's free disk is wiped on every restart.
