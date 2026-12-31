@@ -1,3 +1,4 @@
+import { connectRemoteDatabase, remoteDatabaseConfig, seedDatabase } from "@shared-soundz/db";
 import { createApp } from "./app.ts";
 import { checkProductionConfig } from "./services/startup.ts";
 
@@ -16,7 +17,16 @@ if (isProd) {
   }
 }
 
+// Hosts that wipe their disk keep records and uploads in a hosted Turso database instead
+const remoteDatabase = remoteDatabaseConfig();
+if (remoteDatabase) {
+  const remote = connectRemoteDatabase(remoteDatabase);
+  await remote.migrate();
+  await seedDatabase(remote.db, { production: isProd, adminPassword: runtimeEnv.ADMIN_PASSWORD });
+}
+
 const app = await createApp({
+  ...(remoteDatabase && { remoteDatabase }),
   serveWebDist: isProd,
   production: isProd,
 });

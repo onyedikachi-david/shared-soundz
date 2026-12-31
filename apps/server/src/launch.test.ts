@@ -492,8 +492,10 @@ describe("data safety", () => {
     expect(checkProductionConfig({ VERCEL: "1", TURSO_DATABASE_URL: "libsql://x" }).errors).toHaveLength(0);
   });
 
-  test("refuses to start on Cloud Run unless data loss is accepted", () => {
+  test("refuses to start on Cloud Run or Render without a hosted database unless data loss is accepted", () => {
     expect(checkProductionConfig({ K_SERVICE: "x" }).errors).toHaveLength(1);
+    expect(checkProductionConfig({ RENDER: "true" }).errors).toHaveLength(1);
+    expect(checkProductionConfig({ RENDER: "true", TURSO_DATABASE_URL: "libsql://x" }).errors).toHaveLength(0);
     expect(checkProductionConfig({ K_SERVICE: "x", ALLOW_EPHEMERAL_DATA: "true" }).errors).toHaveLength(0);
     expect(checkProductionConfig({}).errors).toHaveLength(0);
   });

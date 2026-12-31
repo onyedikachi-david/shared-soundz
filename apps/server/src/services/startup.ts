@@ -7,11 +7,12 @@ export function checkProductionConfig(env: Env): { errors: string[]; warnings: s
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  // Cloud Run sets K_SERVICE. Its disk is discarded with each instance and never shared between them.
-  if (env.K_SERVICE && !isTrue(env.ALLOW_EPHEMERAL_DATA)) {
+  // Cloud Run sets K_SERVICE and Render sets RENDER. Both discard the disk when the server restarts.
+  if ((env.K_SERVICE || env.RENDER) && !env.TURSO_DATABASE_URL?.trim() && !isTrue(env.ALLOW_EPHEMERAL_DATA)) {
     errors.push(
-      "Cloud Run has no durable local disk, so the SQLite database and uploads would be lost on restart. " +
-        "Deploy to a host with a persistent volume (see README), or set ALLOW_EPHEMERAL_DATA=true for a throwaway demo.",
+      "This host erases its disk on restart, so bookings and uploads would be lost. Set TURSO_DATABASE_URL and " +
+        "TURSO_AUTH_TOKEN to use a hosted database (see README), or set ALLOW_EPHEMERAL_DATA=true if you attached " +
+        "a persistent disk or only need a throwaway demo.",
     );
   }
   if (env.VERCEL && !env.TURSO_DATABASE_URL?.trim()) {
