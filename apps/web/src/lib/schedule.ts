@@ -121,6 +121,36 @@ function wallClock(at: Date, timeZone: string): number {
   return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
 }
 
+/** The real moment a clock in the zone shows the wanted time, given as if it were UTC. */
+function instantOf(wanted: number, timeZone: string): number {
+  // Two passes settle the offset on either side of a clock change
+  let instant = wanted;
+  for (let i = 0; i < 2; i++) instant += wanted - wallClock(new Date(instant), timeZone);
+  return instant;
+}
+
+/** Turns "2027-01-05" and "18:00" on a clock in the zone into an ISO timestamp. */
+export const wallTimeToInstant = (date: string, time: string, timeZone: string): string =>
+  new Date(instantOf(Date.parse(`${date}T${time}:00Z`), timeZone)).toISOString();
+
+/** "Tue 5 January, 6:00 pm" */
+export function formatInstant(iso: string, timeZone: string): string {
+  const at = new Date(iso);
+  const day = at.toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "long",
+    timeZone,
+  });
+  const time = at.toLocaleTimeString("en-GB", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone,
+  });
+  return `${day.replace(",", "")}, ${time}`;
+}
+
 /** What the next lesson's start time reads as on a clock in Lagos, or null when it is the same. */
 export function timeInLagos(
   slots: LessonSlots,
@@ -138,9 +168,7 @@ export function timeInLagos(
     today.getUTCDate() + ahead,
     hour,
   );
-  // Two passes settle the offset on either side of a clock change
-  let instant = wanted;
-  for (let i = 0; i < 2; i++) instant += wanted - wallClock(new Date(instant), timeZone);
+  const instant = instantOf(wanted, timeZone);
 
   const lagos = new Date(wallClock(new Date(instant), SCHOOL_TIMEZONE));
   if (lagos.getTime() === wanted) return null;

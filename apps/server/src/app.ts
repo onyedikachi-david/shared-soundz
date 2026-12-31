@@ -54,6 +54,13 @@ import {
   verifyBachsWebhookSignature,
 } from "./services/bachs.ts";
 import { getAdminNotificationEmail, sendAndLogEmail } from "./services/email.ts";
+import {
+  findLesson,
+  findOverlap,
+  formatLessonTime,
+  moveLesson,
+  parseNewStart,
+} from "./services/lesson-moves.ts";
 import { findTeacherClash, lessonTimesError, sameTimes } from "./services/lesson-times.ts";
 import {
   ensureSessionsForRegistration,
@@ -144,6 +151,15 @@ export async function createApp(options: CreateAppOptions = {}) {
   });
 
   const appUrl = (process.env.APP_URL ?? "http://localhost:5173").replace(/\/+$/, "");
+
+  const openMoveRequests = () =>
+    db
+      .select({ registrationId: lessonSessions.registrationId })
+      .from(lessonSessions)
+      .innerJoin(registrations, eq(registrations.id, lessonSessions.registrationId))
+      .where(
+        and(ne(lessonSessions.requestedStart, ""), ne(registrations.enrolmentStatus, "cancelled")),
+      );
 
   const findEnrolment = async (id: string) => {
     const [row] = await db
@@ -1510,7 +1526,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             : undefined;
           const sessionList = await ensureSessionsForRegistration(db, reg, prog);
           const first = sessionList[0];
-          const last = sessionList[sessionList.length - 1];
+          const termEnd = sessionList.map((l) => l.scheduledEnd).sort().at(-1);
 
           const { adminNotes: _adminNotes, ...studentReg } = reg;
           return {
@@ -1527,7 +1543,7 @@ export async function createApp(options: CreateAppOptions = {}) {
                 }
               : null,
             termStart: first?.scheduledStart ?? reg.createdAt,
-            termEnd: last?.scheduledEnd ?? reg.createdAt,
+            termEnd: termEnd ?? reg.createdAt,
             allottedMinutes: first?.allottedMinutes ?? programmeSchedule(prog).allottedMinutes,
             sessions: sessionList,
           };
@@ -1623,6 +1639,68 @@ export async function createApp(options: CreateAppOptions = {}) {
       },
     )
 
+    // Student asks to move one lesson, or withdraws that request with an empty start
+    .post(
+      "/api/account/sessions/:id/move-request",
+      async ({ params, body, cookie, status }) => {
+        const user = await resolveUser(cookie[SESSION_COOKIE_NAME]?.value);
+        if (!user) return status(401, { error: "Please sign in first." });
+        const found = await findLesson(db, params.id);
+        if (!found || !ownsRecord(user, found.reg)) {
+          return status(404, { error: "Lesson not found." });
+        }
+        const { lesson, reg } = found;
+        const now = new Date().toISOString();
+        const note = (body.note ?? "").trim();
+        if (body.start === "") {
+          await db
+            .update(lessonSessions)
+            .set({ requestedStart: "", moveNote: "", updatedAt: now })
+            .where(eq(lessonSessions.id, lesson.id));
+          return { ok: true, requestedStart: "" };
+        }
+        if (
+          reg.enrolmentStatus === "cancelled" ||
+          lesson.studentMarkedDone ||
+          lesson.scheduledStart <= now
+        ) {
+          return status(409, {
+            error: "This lesson has already started. Contact us if you need to change it.",
+          });
+        }
+        const start = parseNewStart(body.start);
+        if (!start) return status(400, { error: "Choose a day and time that is still to come." });
+        if (start === lesson.scheduledStart) {
+          return status(400, { error: "That is when the lesson already is." });
+        }
+        const overlap = await findOverlap(db, lesson, reg, start);
+        if (overlap) {
+          return status(409, {
+            error: overlap.sameStudent
+              ? "You already have a lesson then. Choose another time."
+              : "Your teacher is busy then. Choose another time.",
+          });
+        }
+        await db
+          .update(lessonSessions)
+          .set({ requestedStart: start, moveNote: note, updatedAt: now })
+          .where(eq(lessonSessions.id, lesson.id));
+        await sendAndLogEmail(db, {
+          recipient: getAdminNotificationEmail(),
+          subject: `Lesson move requested: ${reg.fullName} (${reg.reference})`,
+          body: `${reg.fullName} asks to move lesson ${lesson.sessionNumber}.\n\nFrom: ${formatLessonTime(lesson.scheduledStart, "Africa/Lagos")}\nTo: ${formatLessonTime(start, "Africa/Lagos")}\n${note ? `Message: ${note}\n` : ""}\nApprove or decline it at ${appUrl}/admin under Online Academy, Enrolments.`,
+          kind: "admin_lesson_move_request",
+        });
+        return { ok: true, requestedStart: start };
+      },
+      {
+        body: t.Object({
+          start: t.String({ maxLength: 40 }),
+          note: t.Optional(t.String({ maxLength: 500 })),
+        }),
+      },
+    )
+
     // Student ticks or unticks a class session as completed on their timeline
     .patch(
       "/api/account/sessions/:id/toggle",
@@ -1655,6 +1733,7 @@ export async function createApp(options: CreateAppOptions = {}) {
           .set({
             studentMarkedDone: done,
             studentMarkedAt: done ? now : null,
+            ...(done ? { requestedStart: "", moveNote: "" } : {}),
             updatedAt: now,
           })
           .where(eq(lessonSessions.id, session.id));
@@ -1788,6 +1867,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             allProducts,
             allTeachers,
             allEmails,
+            moveRequests,
           ] = await Promise.all([
             db.select().from(registrations).orderBy(desc(registrations.createdAt)),
             db.select().from(orders).orderBy(desc(orders.createdAt)),
@@ -1800,6 +1880,7 @@ export async function createApp(options: CreateAppOptions = {}) {
             db.select().from(products),
             db.select().from(teachers),
             db.select().from(emailLogs).orderBy(desc(emailLogs.createdAt)).limit(25),
+            openMoveRequests(),
           ]);
 
           const paidPayments = allPayments.filter((p) => p.status === "paid");
@@ -1815,6 +1896,7 @@ export async function createApp(options: CreateAppOptions = {}) {
               totalRegistrations: allRegs.length,
               confirmedEnrolments: allRegs.filter((r) => r.paymentStatus === "paid").length,
               unpaidRegistrations: allRegs.filter((r) => r.paymentStatus !== "paid").length,
+              lessonMovesToApprove: moveRequests.length,
               lessonTimesToApprove: allRegs.filter(
                 (r) =>
                   r.paymentStatus === "paid" &&
@@ -2000,9 +2082,14 @@ export async function createApp(options: CreateAppOptions = {}) {
             .where(ne(lessonSessions.meetUrl, ""))
             .orderBy(asc(lessonSessions.sessionNumber));
           // Later sessions win, so this shows the link used for upcoming lessons
+          const asked = await openMoveRequests();
           const linkByReg = new Map(linked.map((l) => [l.registrationId, l.meetUrl]));
           return {
-            registrations: rows.map((r) => ({ ...r, lessonLink: linkByReg.get(r.id) ?? "" })),
+            registrations: rows.map((r) => ({
+              ...r,
+              lessonLink: linkByReg.get(r.id) ?? "",
+              moveRequests: asked.filter((l) => l.registrationId === r.id).length,
+            })),
           };
         })
         .put(
@@ -2048,6 +2135,77 @@ export async function createApp(options: CreateAppOptions = {}) {
             return { ok: true, updatedLessons: updated.length };
           },
           { body: t.Object({ url: t.String({ maxLength: 500 }) }) },
+        )
+        .get("/registrations/:id/lessons", async ({ params }) => ({
+          lessons: await db
+            .select()
+            .from(lessonSessions)
+            .where(eq(lessonSessions.registrationId, params.id))
+            .orderBy(asc(lessonSessions.scheduledStart)),
+        }))
+        // Move one lesson, or decline the student's request to move it
+        .post(
+          "/sessions/:id/move",
+          async ({ params, body, status }) => {
+            const found = await findLesson(db, params.id);
+            if (!found) return status(404, { error: "Lesson not found." });
+            const { lesson, reg, teacher } = found;
+            const note = (body.note ?? "").trim();
+            const signOff = `${note ? `\n${note}\n` : ""}\nSee your timetable at ${appUrl}/account.\n\nShared Soundz Musical Consult`;
+
+            if (body.action !== "move" && body.start !== lesson.requestedStart) {
+              return status(409, {
+                error: "The student has changed this request. Reload the page to see it.",
+              });
+            }
+            if (body.action === "decline") {
+              await db
+                .update(lessonSessions)
+                .set({ requestedStart: "", moveNote: "", updatedAt: new Date().toISOString() })
+                .where(eq(lessonSessions.id, lesson.id));
+              const email = await sendAndLogEmail(db, {
+                recipient: reg.email,
+                subject: `We could not move lesson ${lesson.sessionNumber} (${reg.reference})`,
+                body: `Hello ${reg.fullName},\n\nWe could not move lesson ${lesson.sessionNumber}. It is still on ${formatLessonTime(lesson.scheduledStart, reg.timezone)}.\n${signOff}`,
+                kind: "lesson_move_declined",
+              });
+              return { ok: true, emailed: email.status === "sent" };
+            }
+
+            if (reg.enrolmentStatus === "cancelled" || lesson.studentMarkedDone) {
+              return status(409, { error: "This lesson is finished or cancelled." });
+            }
+            const start = parseNewStart(body.start);
+            if (!start) return status(400, { error: "Choose a day and time that is still to come." });
+            if (start === lesson.scheduledStart) {
+              return status(400, { error: "That is when the lesson already is." });
+            }
+            const overlap = await findOverlap(db, lesson, reg, start);
+            if (overlap) {
+              return status(409, {
+                error: overlap.sameStudent
+                  ? `${reg.fullName} already has a lesson then.`
+                  : `${teacher?.fullName ?? "The teacher"} already teaches ${overlap.studentName} then.`,
+              });
+            }
+            if (!(await moveLesson(db, lesson, start))) {
+              return status(409, { error: "This lesson has just changed. Reload the page." });
+            }
+            const email = await sendAndLogEmail(db, {
+              recipient: reg.email,
+              subject: `Lesson ${lesson.sessionNumber} has moved (${reg.reference})`,
+              body: `Hello ${reg.fullName},\n\nLesson ${lesson.sessionNumber} has moved.\n\nOld time: ${formatLessonTime(lesson.scheduledStart, reg.timezone)}\nNew time: ${formatLessonTime(start, reg.timezone)}\n${signOff}`,
+              kind: "lesson_moved",
+            });
+            return { ok: true, emailed: email.status === "sent" };
+          },
+          {
+            body: t.Object({
+              action: t.Union([t.Literal("move"), t.Literal("accept"), t.Literal("decline")]),
+              start: t.String({ minLength: 1, maxLength: 40 }),
+              note: t.Optional(t.String({ maxLength: 500 })),
+            }),
+          },
         )
         // Approve the student's lesson times with a teacher, or suggest others
         .post(

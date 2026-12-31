@@ -238,6 +238,9 @@ export function initSchema(sqlite: Database): void {
       meet_url TEXT NOT NULL,
       meet_space_name TEXT NOT NULL DEFAULT '',
       meet_provider_mode TEXT NOT NULL DEFAULT 'unassigned',
+      original_start TEXT NOT NULL DEFAULT '',
+      requested_start TEXT NOT NULL DEFAULT '',
+      move_note TEXT NOT NULL DEFAULT '',
       student_marked_done INTEGER NOT NULL DEFAULT 0,
       student_marked_at TEXT,
       meet_joined_at TEXT,
@@ -282,6 +285,13 @@ export function initSchema(sqlite: Database): void {
         WHERE id IN (SELECT registration_id FROM lesson_sessions);
       `);
     })();
+  }
+
+  const lessonCols = sqlite.query("PRAGMA table_info(lesson_sessions)").all() as Array<{ name: string }>;
+  for (const name of ["original_start", "requested_start", "move_note"]) {
+    if (!lessonCols.some((c) => c.name === name)) {
+      sqlite.exec(`ALTER TABLE lesson_sessions ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`);
+    }
   }
 
   // Earlier versions stored invented Google Meet codes under this mode; none of them were real rooms.

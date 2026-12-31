@@ -19,6 +19,7 @@ import { formatMoney, type Currency } from "@shared-soundz/core";
 import { AppLink, BrandMark, ConservatoryImage } from "@/components/StudioPrimitives.tsx";
 import { PageHero } from "@/components/Paper.tsx";
 import { ChangePasswordCard } from "@/components/ChangePasswordCard.tsx";
+import { LessonMoveForm } from "@/components/LessonMoveForm.tsx";
 import { LessonTimesPicker } from "@/components/LessonTimesPicker.tsx";
 import { Select } from "@/components/Select.tsx";
 import { rememberVerificationToken, VerifyEmailBanner } from "@/components/VerifyEmailBanner.tsx";
@@ -26,7 +27,9 @@ import { apiFetch } from "@/lib/api.ts";
 import { useApp } from "@/lib/context.tsx";
 import {
   formatDays,
+  formatInstant,
   formatStartTime,
+  SCHOOL_TIMEZONE,
   scheduleOf,
   slotsFromText,
   type LessonSlots,
@@ -44,6 +47,9 @@ interface LessonSessionDto {
   meetUrl: string;
   meetSpaceName: string;
   meetProviderMode: "google_workspace" | "manual" | "unassigned" | string;
+  originalStart: string;
+  requestedStart: string;
+  moveNote: string;
   studentMarkedDone: boolean;
   studentMarkedAt: string | null;
   meetJoinedAt: string | null;
@@ -160,6 +166,8 @@ export function AccountPage() {
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [choosingTimes, setChoosingTimes] = useState(false);
   const [savingTimes, setSavingTimes] = useState(false);
+  const [movingId, setMovingId] = useState<string | null>(null);
+  const [savingMove, setSavingMove] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => rememberVerificationToken(), []);
@@ -189,9 +197,13 @@ export function AccountPage() {
 
   const nextSession = useMemo(() => {
     const now = Date.now();
+    // A moved lesson can come before or after its number suggests
+    const open = sessions
+      .filter((s) => !s.studentMarkedDone)
+      .sort((a, b) => a.scheduledStart.localeCompare(b.scheduledStart));
     return (
-      sessions.find((s) => !s.studentMarkedDone && Date.parse(s.scheduledEnd) >= now) ??
-      sessions.find((s) => !s.studentMarkedDone) ??
+      open.find((s) => Date.parse(s.scheduledEnd) >= now) ??
+      open[0] ??
       sessions[sessions.length - 1] ??
       null
     );
@@ -221,10 +233,9 @@ export function AccountPage() {
     [sessions, selectedWeek],
   );
 
-  // Extract distinct recurring weekday slots cleanly from week 1 (never fragile slice(0, 7))
   const recurringSlots = useMemo(() => {
-    const week1 = sessions.filter((s) => s.weekNumber === 1);
-    const source = week1.length > 0 ? week1 : sessions.slice(0, 3);
+    // Lessons moved once are left out, so they do not look like a weekly time
+    const source = sessions.filter((s) => !s.originalStart);
     const seen = new Map<string, { dayName: string; time: string; mins: number }>();
     for (const s of source) {
       const d = new Date(s.scheduledStart);
@@ -262,6 +273,25 @@ export function AccountPage() {
     } finally {
       await qc.invalidateQueries({ queryKey: ["account-overview"] });
       setSavingTimes(false);
+    }
+  };
+
+  const sendMoveRequest = async (session: LessonSessionDto, start: string, note = "") => {
+    setSavingMove(true);
+    try {
+      await apiFetch(`/api/account/sessions/${session.id}/move-request`, {
+        method: "POST",
+        body: JSON.stringify({ start, note }),
+      });
+      toast.success(
+        start ? "Sent. The lesson moves once we confirm it." : "The lesson stays where it was.",
+      );
+      setMovingId(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send your request.");
+    } finally {
+      await qc.invalidateQueries({ queryKey: ["account-overview"] });
+      setSavingMove(false);
     }
   };
 
@@ -758,6 +788,19 @@ export function AccountPage() {
                               })}
                               , {fmtTimeRange(session.scheduledStart, session.scheduledEnd, lessonZone)}
                             </p>
+                            {session.originalStart && (
+                              <p className="text-[15px]">
+                                Moved from{" "}
+                                {formatInstant(session.originalStart, lessonZone ?? SCHOOL_TIMEZONE)}
+                              </p>
+                            )}
+                            {session.requestedStart && !done && (
+                              <p className="text-[16px] font-semibold">
+                                You asked to move this to{" "}
+                                {formatInstant(session.requestedStart, lessonZone ?? SCHOOL_TIMEZONE)}.
+                                We will email you.
+                              </p>
+                            )}
                             {status && <p className="text-[15px] font-semibold">{status}</p>}
                             {!showAllWeeks && !session.meetUrl && !done && (
                               <p className="text-[16px] text-[var(--ink-muted)]">
@@ -801,7 +844,34 @@ export function AccountPage() {
                               >
                                 {done ? "Done. Undo?" : "Mark as done"}
                               </button>
+                              {!done && start.getTime() > Date.now() && movingId !== session.id && (
+                                <button
+                                  type="button"
+                                  disabled={savingMove}
+                                  onClick={() =>
+                                    session.requestedStart
+                                      ? void sendMoveRequest(session, "")
+                                      : setMovingId(session.id)
+                                  }
+                                  aria-label={`${session.requestedStart ? "Cancel request to move" : "Move"} lesson ${session.sessionNumber}`}
+                                  className="textlink"
+                                >
+                                  {session.requestedStart ? "Cancel request" : "Move lesson"}
+                                </button>
+                              )}
                             </div>
+                            {movingId === session.id && (
+                              <div className="pt-3">
+                                <LessonMoveForm
+                                  timeZone={lessonZone ?? SCHOOL_TIMEZONE}
+                                  noteLabel="Reason (optional)"
+                                  submitLabel="Ask to move"
+                                  saving={savingMove}
+                                  onSubmit={(at, note) => void sendMoveRequest(session, at, note)}
+                                  onCancel={() => setMovingId(null)}
+                                />
+                              </div>
+                            )}
                           </div>
                         </li>
                       );

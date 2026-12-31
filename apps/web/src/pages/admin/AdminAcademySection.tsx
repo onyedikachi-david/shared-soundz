@@ -6,6 +6,7 @@ import { ConfirmDeleteButton, SlideOverSheet } from "@/components/StudioPrimitiv
 import { Select } from "@/components/Select.tsx";
 import { apiFetch } from "@/lib/api.ts";
 import { LessonTimesSheet } from "./LessonTimesSheet.tsx";
+import { MoveLessonSheet } from "./MoveLessonSheet.tsx";
 import {
   AdminSearchBar,
   LessonLinkField,
@@ -18,7 +19,7 @@ import {
   type AdminTeacherDto,
 } from "./AdminShared.tsx";
 
-const TIMES_TO_APPROVE = "times_to_approve";
+const NEEDS_ANSWER = "needs_answer";
 const timesOpen = (r: AdminRegistrationDto) =>
   r.paymentStatus === "paid" && r.scheduleStatus !== "approved" && r.enrolmentStatus !== "cancelled";
 
@@ -111,6 +112,8 @@ export function AcademyAdminSection({
   const [regStatusFilter, setRegStatusFilter] = useState("all");
 
   const [timesRegId, setTimesRegId] = useState<string | null>(null);
+  const [moveRegId, setMoveRegId] = useState<string | null>(null);
+  const moveReg = registrations.find((r) => r.id === moveRegId);
   const timesReg = registrations.find((r) => r.id === timesRegId);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [draft, setDraft] = useState<CourseDraft>(emptyCourseDraft);
@@ -130,8 +133,9 @@ export function AcademyAdminSection({
   const filteredRegs = useMemo(() => {
     const q = regSearch.trim().toLowerCase();
     return registrations.filter((r) => {
-      if (regStatusFilter === TIMES_TO_APPROVE) {
-        if (!timesOpen(r) || r.scheduleStatus !== "requested") return false;
+      if (regStatusFilter === NEEDS_ANSWER) {
+        const waiting = timesOpen(r) && r.scheduleStatus === "requested";
+        if (!waiting && !r.moveRequests) return false;
       } else if (regStatusFilter !== "all" && r.enrolmentStatus !== regStatusFilter) return false;
       if (!q) return true;
       return (
@@ -405,7 +409,7 @@ export function AcademyAdminSection({
             onFilterChange={setRegStatusFilter}
             filterOptions={[
               { value: "all", label: "All statuses" },
-              { value: TIMES_TO_APPROVE, label: "Times to approve" },
+              { value: NEEDS_ANSWER, label: "Needs your answer" },
               ...ENROLMENT_STATUSES.map((s) => ({ value: s, label: s.replace(/_/g, " ") })),
             ]}
           />
@@ -459,6 +463,24 @@ export function AcademyAdminSection({
                           <div className="text-[14px] text-[var(--ink-muted)]">
                             {r.preferredDays}, {r.preferredTime} ({r.timezone})
                           </div>
+                          {r.scheduleStatus === "approved" && r.enrolmentStatus !== "cancelled" && (
+                            <div className="mt-2">
+                              <button
+                                type="button"
+                                onClick={() => setMoveRegId(r.id)}
+                                aria-label={`Move a lesson for ${r.fullName}`}
+                                className={
+                                  r.moveRequests
+                                    ? "btn-primary !min-h-10 !py-1.5 !px-3.5 !text-[14.5px] whitespace-nowrap"
+                                    : "textlink text-[14.5px]"
+                                }
+                              >
+                                {r.moveRequests
+                                  ? `Answer ${r.moveRequests} move ${r.moveRequests === 1 ? "request" : "requests"}`
+                                  : "Move a lesson"}
+                              </button>
+                            </div>
+                          )}
                           {timesOpen(r) && (
                             <div className="mt-2 space-y-2">
                               {r.scheduleStatus === "proposed" && (
@@ -522,6 +544,15 @@ export function AcademyAdminSection({
             </div>
           </QueryStateGuard>
         </div>
+      )}
+
+      {moveReg && (
+        <MoveLessonSheet
+          key={moveReg.id}
+          registration={moveReg}
+          onClose={() => setMoveRegId(null)}
+          onChanged={onChanged}
+        />
       )}
 
       {timesReg && (

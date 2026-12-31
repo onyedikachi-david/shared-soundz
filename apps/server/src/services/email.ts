@@ -16,7 +16,10 @@ export interface SendEmailInput {
     | "email_verification"
     | "lesson_times_approved"
     | "lesson_times_proposed"
-    | "admin_lesson_times_reply";
+    | "admin_lesson_times_reply"
+    | "lesson_moved"
+    | "lesson_move_declined"
+    | "admin_lesson_move_request";
 }
 
 export async function sendAndLogEmail(

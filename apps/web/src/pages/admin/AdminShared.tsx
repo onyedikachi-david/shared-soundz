@@ -21,6 +21,7 @@ export interface AdminRegistrationDto {
   scheduleStatus: "requested" | "proposed" | "approved" | string;
   proposedDays: string;
   proposedTime: string;
+  moveRequests: number;
   currency: string;
   amount: number;
   paymentStatus: string;

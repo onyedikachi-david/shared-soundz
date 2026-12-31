@@ -7,7 +7,9 @@ import {
   pressSlot,
   registerLink,
   slotsFromQuery,
+  slotsFromText,
   timeInLagos,
+  wallTimeToInstant,
 } from "./schedule.ts";
 
 const winter = new Date("2027-01-05T12:00:00Z");
@@ -22,6 +24,19 @@ describe("lesson timetable", () => {
     for (const hour of [6, 11, 12, 13, 18, 22]) {
       expect(parsePreferredTime(formatStartTime(hour))).toEqual({ hours: hour, minutes: 0 });
     }
+  });
+
+  test("stored times read back as the same slots", () => {
+    for (const slots of [{ days: [1, 5], hour: 6 }, { days: [2, 0], hour: 12 }, { days: [6], hour: 22 }]) {
+      expect(slotsFromText(formatDays(slots.days), formatStartTime(slots.hour))).toEqual(slots);
+    }
+  });
+
+  test("a moved lesson keeps the wall-clock time chosen, across clock changes", () => {
+    expect(wallTimeToInstant("2027-03-27", "18:00", "Europe/London")).toBe("2027-03-27T18:00:00.000Z");
+    expect(wallTimeToInstant("2027-03-28", "18:30", "Europe/London")).toBe("2027-03-28T17:30:00.000Z");
+    expect(wallTimeToInstant("2027-01-05", "22:00", "America/New_York")).toBe("2027-01-06T03:00:00.000Z");
+    expect(wallTimeToInstant("2027-01-05", "06:00", "Africa/Lagos")).toBe("2027-01-05T05:00:00.000Z");
   });
 
   test("Lagos time follows clock changes and midnight", () => {

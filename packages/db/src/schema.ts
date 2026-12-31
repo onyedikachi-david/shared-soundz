@@ -240,6 +240,9 @@ export const lessonSessions = sqliteTable("lesson_sessions", {
   meetUrl: text("meet_url").notNull(),
   meetSpaceName: text("meet_space_name").notNull().default(""),
   meetProviderMode: text("meet_provider_mode").notNull().default("unassigned"), // google_workspace | manual | unassigned
+  originalStart: text("original_start").notNull().default(""), // set once a lesson has been moved
+  requestedStart: text("requested_start").notNull().default(""), // the student asks to move it here
+  moveNote: text("move_note").notNull().default(""),
   studentMarkedDone: integer("student_marked_done", { mode: "boolean" }).notNull().default(false),
   studentMarkedAt: text("student_marked_at"),
   meetJoinedAt: text("meet_joined_at"),

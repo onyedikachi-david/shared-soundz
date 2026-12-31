@@ -356,13 +356,104 @@ describe("lesson times", () => {
     for (const c of ["schedule_status", "proposed_days", "proposed_time", "schedule_note"]) {
       sqlite.exec(`ALTER TABLE registrations DROP COLUMN ${c}`);
     }
+    for (const c of ["original_start", "requested_start", "move_note"]) {
+      sqlite.exec(`ALTER TABLE lesson_sessions DROP COLUMN ${c}`);
+    }
     sqlite.close();
     const reopened = createDatabase(dbPath).sqlite;
+    expect(reopened.query("SELECT DISTINCT original_start s FROM lesson_sessions").all()).toEqual([{ s: "" }]);
     const statusOf = (id: string) =>
       reopened.query("SELECT schedule_status s FROM registrations WHERE id = ?").get(id);
     expect(statusOf(booked)).toEqual({ s: "approved" });
     expect(statusOf(waiting)).toEqual({ s: "requested" });
     reopened.close();
+  });
+});
+
+describe("moving lessons", () => {
+  const inDays = (lesson: any, days: number) =>
+    new Date(Date.parse(lesson.scheduledStart) + days * 86_400_000).toISOString();
+
+  async function bookedStudent(app: App, admin: string, email: string, days: string) {
+    const cookie = await signUp(app, email);
+    const id = await paidEnrolment(app, cookie, { email, preferredDays: days });
+    const [teacherId] = await teacherIds(app);
+    const times = { action: "approve", teacherId: teacherId!, days, time: "6:00 PM" };
+    expect((await lessonTimes(app, admin, id, times)).status).toBe(200);
+    return { cookie, id, lessons: (await myEnrolment(app, cookie)).sessions as any[] };
+  }
+
+  test("a student asks, and the lesson moves only when an admin accepts", async () => {
+    const app = await newApp();
+    const admin = await adminLogin(app);
+    const me = await bookedStudent(app, admin, "a@example.com", "Tuesday and Thursday");
+    const busy = await bookedStudent(app, admin, "b@example.com", "Monday and Friday");
+    const other = await signUp(app, "c@example.com");
+    const lesson = me.lessons[4];
+    const ask = (start: string, cookie = me.cookie) =>
+      call(app, "POST", `/api/account/sessions/${lesson.id}/move-request`, { start, note: "Exam" }, cookie);
+    const answer = (action: string, start: string, cookie = admin) =>
+      call(app, "POST", `/api/admin/sessions/${lesson.id}/move`, { action, start }, cookie);
+    const current = async () =>
+      (await myEnrolment(app, me.cookie)).sessions.find((l: any) => l.id === lesson.id);
+    const metric = async () =>
+      (await call(app, "GET", "/api/admin/overview", undefined, admin)).data.metrics.lessonMovesToApprove;
+
+    const target = inDays(lesson, 1); // Wednesday or Friday, one hour later to stay free
+    const free = new Date(Date.parse(target) + 3_600_000).toISOString();
+    expect((await ask(free, other)).status).toBe(404);
+    expect((await ask("2020-01-01T10:00:00.000Z")).status).toBe(400);
+    expect((await ask("tomorrow")).status).toBe(400);
+    expect((await ask(me.lessons[6].scheduledStart)).data.error).toContain("You already have");
+    const taken = busy.lessons[6].scheduledStart;
+    const refused = await ask(taken);
+    expect(refused.status).toBe(409);
+    expect(refused.data.error).toBe("Your teacher is busy then. Choose another time.");
+
+    expect((await ask(free)).status).toBe(200);
+    expect(await current()).toMatchObject({ scheduledStart: lesson.scheduledStart, requestedStart: free });
+    expect(await metric()).toBe(1);
+    expect((await answer("accept", free, me.cookie)).status).toBe(403);
+    expect((await answer("accept", target)).status).toBe(409);
+    expect((await answer("decline", free)).status).toBe(200);
+    expect(await current()).toMatchObject({ scheduledStart: lesson.scheduledStart, requestedStart: "" });
+
+    await ask(free);
+    expect((await ask("")).status).toBe(200);
+    expect(await metric()).toBe(0);
+    await ask(free);
+    expect((await answer("accept", free)).status).toBe(200);
+    const moved = await current();
+    expect(moved).toMatchObject({
+      scheduledStart: free, originalStart: lesson.scheduledStart, requestedStart: "",
+    });
+    expect(Date.parse(moved.scheduledEnd) - Date.parse(free)).toBe(45 * 60_000);
+  });
+
+  test("an admin can move a lesson directly, but never onto another one", async () => {
+    const app = await newApp();
+    const admin = await adminLogin(app);
+    const me = await bookedStudent(app, admin, "a@example.com", "Tuesday and Thursday");
+    const busy = await bookedStudent(app, admin, "b@example.com", "Monday and Friday");
+    const move = (id: string, start: string) =>
+      call(app, "POST", `/api/admin/sessions/${id}/move`, { action: "move", start }, admin);
+
+    const clash = await move(me.lessons[2].id, busy.lessons[8].scheduledStart);
+    expect(clash.status).toBe(409);
+    expect(clash.data.error).toContain("already teaches");
+    // The last lesson of the term can move past the end, and the first keeps its history
+    const last = me.lessons[23];
+    const later = inDays(last, 7);
+    expect((await move(last.id, later)).status).toBe(200);
+    expect((await move(last.id, inDays(last, 14))).status).toBe(200);
+    const mine = await myEnrolment(app, me.cookie);
+    expect(mine.sessions[23].originalStart).toBe(last.scheduledStart);
+    expect(mine.termEnd).toBe(mine.sessions[23].scheduledEnd);
+
+    await call(app, "PATCH", `/api/account/sessions/${me.lessons[0].id}/toggle`, { completed: true }, me.cookie);
+    expect((await move(me.lessons[0].id, inDays(last, 21))).status).toBe(409);
+    const list = await call(app, "GET", `/api/admin/registrations/${me.id}/lessons`, undefined, admin);
+    expect(list.data.lessons).toHaveLength(24);
   });
 });
 
