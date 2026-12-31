@@ -4,10 +4,12 @@ import {
   hashPassword,
   lessonSessions,
   LOCKED_PASSWORD_HASH,
+  orders,
   passwordMatches,
   payments,
   products,
   registrations,
+  sessions,
   teacherApplications,
   teachers,
   users,
@@ -33,7 +35,9 @@ const PEOPLE = {
 } as const;
 type Person = keyof typeof PEOPLE;
 const emailOf = (key: Person) => `${key}@example.com`;
-const TEST_EMAILS = [ADMIN_EMAIL, ...(Object.keys(PEOPLE) as Person[]).map(emailOf)];
+const SAMPLE_PEOPLE = Object.keys(PEOPLE) as Person[];
+const TEST_EMAILS = [ADMIN_EMAIL, ...SAMPLE_PEOPLE.map(emailOf)];
+const LAST_SAMPLE = "app_test_1";
 
 /** Only wrangler.jsonc's preview settings turn this on. A live payment key always turns it off. */
 export const isTestSite = (env: Env = process.env) =>
@@ -45,15 +49,21 @@ export const isTestSite = (env: Env = process.env) =>
  */
 export async function prepareTestSite(db: SharedSoundzDb, send: Send, env: Env = process.env) {
   if (!isTestSite(env)) return;
-  const [known] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.email, emailOf("parent")));
-  if (!known) {
+  // This record is added last, so it proves that the rest is there
+  const [complete] = await db
+    .select({ id: teacherApplications.id })
+    .from(teacherApplications)
+    .where(eq(teacherApplications.id, LAST_SAMPLE));
+  if (!complete) {
     // Sample bookings must not open real checkouts or send emails
-    const saved = { BACHS_API_KEY: env.BACHS_API_KEY, BREVO_API_KEY: env.BREVO_API_KEY };
+    const saved = {
+      BACHS_API_KEY: env.BACHS_API_KEY,
+      BREVO_API_KEY: env.BREVO_API_KEY,
+      SMTP_HOST: env.SMTP_HOST,
+    };
     for (const name of Object.keys(saved)) delete env[name];
     try {
+      await removeSamples(db);
       await addSamples(db, send);
     } catch (error) {
       console.error("[test site] The sample data is incomplete.", error);
@@ -75,6 +85,18 @@ async function setTestPassword(db: SharedSoundzDb, password: string) {
     .update(users)
     .set({ passwordHash: usable ? await hashPassword(password) : LOCKED_PASSWORD_HASH })
     .where(inArray(users.email, TEST_EMAILS));
+  await db.delete(sessions).where(inArray(sessions.userId, accounts.map((a) => a.id)));
+}
+
+/** Clears what an interrupted start left behind. */
+async function removeSamples(db: SharedSoundzDb) {
+  const emails = SAMPLE_PEOPLE.map(emailOf);
+  await db.delete(registrations).where(inArray(registrations.email, emails));
+  await db.delete(orders).where(inArray(orders.email, emails));
+  await db.delete(payments).where(inArray(payments.customerEmail, emails));
+  await db.delete(teachers).where(inArray(teachers.email, emails));
+  await db.delete(users).where(inArray(users.email, emails));
+  await db.delete(enquiries).where(eq(enquiries.id, "enq_test_1"));
 }
 
 async function addSamples(db: SharedSoundzDb, send: Send) {
@@ -260,7 +282,7 @@ async function addSamples(db: SharedSoundzDb, send: Send) {
   });
   await db.insert(teacherApplications).values({
     ...contact,
-    id: "app_test_1",
+    id: LAST_SAMPLE,
     fullName: "Daniel Okoro",
     email: "daniel@example.com",
     instrumentSpecialisation: "Violin",

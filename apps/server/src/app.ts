@@ -63,6 +63,7 @@ import {
   isWithdrawn,
   monthOf,
   PLATFORM_PERCENT_KEY,
+  owedToTeachers,
   platformPercent,
   teacherStatements,
 } from "./services/earnings.ts";
@@ -2981,6 +2982,7 @@ export function buildApp({ db, files, backup }: Backend, options: AppOptions = {
           income.sort((a, b) => b.month.localeCompare(a.month));
           return {
             statements,
+            owedToTeachers: await owedToTeachers(db, statements),
             platformPercent: percent,
             income,
             sendsWithBachs: payoutService.isAutomatic(),

@@ -38,6 +38,13 @@ test("the test site is only on when asked for, and never with a live payment key
 test("fills the test site once, and keeps its password up to date", async () => {
   const { db, send, signIn, count } = await setup();
   const env = { TEST_SITE: "true", TEST_PASSWORD, BACHS_API_KEY: "sk_sandbox_x" };
+  // The first start is cut off halfway, and the next one begins again
+  const quiet = console.error;
+  console.error = () => {};
+  let left = 6;
+  await prepareTestSite(db, (r) => (left-- > 0 ? send(r) : new Response("", { status: 503 })), env);
+  console.error = quiet;
+  expect(await count()).toBeGreaterThan(0);
   await prepareTestSite(db, send, env);
   expect(env.BACHS_API_KEY).toBe("sk_sandbox_x");
   expect(await count()).toBe(5);
@@ -50,8 +57,13 @@ test("fills the test site once, and keeps its password up to date", async () => 
   expect(me.statements.some((s: any) => s.status === "ready" && s.net > 0)).toBe(true);
   expect((await signIn("admin@sharedsoundz.com", TEST_PASSWORD)).status).toBe(200);
 
+  const isSignedIn = async () =>
+    (await send(new Request("http://test.site/api/teacher/me", { headers: { cookie } }))).ok;
+  await prepareTestSite(db, send, env);
+  expect(await isSignedIn()).toBe(true);
   await prepareTestSite(db, send, { ...env, TEST_PASSWORD: "another-test-password" });
   expect(await count()).toBe(5);
+  expect(await isSignedIn()).toBe(false);
   expect((await signIn("parent@example.com", TEST_PASSWORD)).status).toBe(401);
   expect((await signIn("parent@example.com", "another-test-password")).status).toBe(200);
 
