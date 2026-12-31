@@ -70,11 +70,29 @@ export function MoveLessonSheet({
     }
   };
 
+  // For students who forget, so that their teacher can be paid
+  const markTaught = async (lesson: LessonDto) => {
+    setSaving(true);
+    try {
+      await apiFetch(`/api/account/sessions/${lesson.id}/toggle`, {
+        method: "PATCH",
+        body: JSON.stringify({ completed: true }),
+      });
+      toast.success(`Lesson ${lesson.sessionNumber} is marked as done.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not mark the lesson.");
+    } finally {
+      await qc.invalidateQueries({ queryKey });
+      onChanged();
+      setSaving(false);
+    }
+  };
+
   return (
     <SlideOverSheet
       open
       onClose={onClose}
-      eyebrow="Move a lesson"
+      eyebrow="Lessons"
       title={reg.fullName}
       subtitle={`Times are the student's own (${zone}).`}
     >
@@ -143,14 +161,26 @@ export function MoveLessonSheet({
                     onCancel={() => setMovingId(null)}
                   />
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => setMovingId(l.id)}
-                    aria-label={`Move lesson ${l.sessionNumber}`}
-                    className="textlink"
-                  >
-                    {l.requestedStart ? "Pick another time" : "Move"}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-5">
+                    {Date.parse(l.scheduledStart) < Date.now() && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void markTaught(l)}
+                        className="textlink"
+                      >
+                        Mark as done
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setMovingId(l.id)}
+                      aria-label={`Move lesson ${l.sessionNumber}`}
+                      className="textlink"
+                    >
+                      {l.requestedStart ? "Pick another time" : "Move"}
+                    </button>
+                  </div>
                 )}
               </li>
             ))}

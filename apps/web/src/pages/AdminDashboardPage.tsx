@@ -52,8 +52,8 @@ const TAB_LABELS: Record<AdminTab, string> = {
   overview: "Overview",
   academy: "Online Academy",
   store: "Music Store",
-  recruitment: "Recruitment",
-  payments: "Payments & Emails",
+  recruitment: "Teachers",
+  payments: "Money",
   general: "Content & FAQs",
 };
 
@@ -121,6 +121,8 @@ export function AdminDashboardPage() {
           lowStockProducts: number;
           pendingApplications: number;
           approvedTeachers: number;
+          teachersToApprove: number;
+          withdrawalsToPay: number;
           unreadEnquiries: number;
           revenueNgn: number;
           revenueUsd: number;
@@ -162,7 +164,7 @@ export function AdminDashboardPage() {
   const teachersQ = useQuery({
     queryKey: ["admin-teachers"],
     queryFn: () => apiFetch<{ teachers: AdminTeacherDto[] }>("/api/admin/teachers"),
-    enabled: isAdmin && (tab === "recruitment" || tab === "academy"),
+    enabled: isAdmin && (tab === "recruitment" || tab === "academy" || tab === "payments"),
   });
 
   const paymentsQ = useQuery({
@@ -204,6 +206,7 @@ export function AdminDashboardPage() {
     void qc.invalidateQueries({ queryKey: ["admin-applications"] });
     void qc.invalidateQueries({ queryKey: ["admin-teachers"] });
     void qc.invalidateQueries({ queryKey: ["admin-payments"] });
+    void qc.invalidateQueries({ queryKey: ["admin-money"] });
     void qc.invalidateQueries({ queryKey: ["admin-emails"] });
     void qc.invalidateQueries({ queryKey: ["admin-enquiries"] });
     void qc.invalidateQueries({ queryKey: ["admin-faqs"] });
@@ -263,8 +266,8 @@ export function AdminDashboardPage() {
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     { id: "academy", label: "Online Academy", icon: GraduationCap, badge: metrics && metrics.lessonTimesToApprove + metrics.lessonMovesToApprove },
     { id: "store", label: "Music Store", icon: ShoppingBag, badge: metrics?.lowStockProducts },
-    { id: "recruitment", label: "Recruitment", icon: Users, badge: metrics?.pendingApplications },
-    { id: "payments", label: "Payments & Emails", icon: CreditCard },
+    { id: "recruitment", label: "Teachers", icon: Users, badge: metrics && metrics.pendingApplications + metrics.teachersToApprove },
+    { id: "payments", label: "Money", icon: CreditCard, badge: metrics?.withdrawalsToPay },
     { id: "general", label: "Content & FAQs", icon: Settings, badge: metrics?.unreadEnquiries },
   ];
 
@@ -536,7 +539,8 @@ export function AdminDashboardPage() {
                         {metrics.approvedTeachers}
                       </div>
                       <div className="text-[15px]">
-                        {metrics.pendingApplications} applications and {metrics.unreadEnquiries} messages waiting
+                        {metrics.teachersToApprove} to approve, {metrics.withdrawalsToPay} withdrawals to
+                        pay, {metrics.pendingApplications} CVs and {metrics.unreadEnquiries} messages waiting
                       </div>
                     </div>
                   </div>
@@ -640,7 +644,7 @@ export function AdminDashboardPage() {
               registrations={registrationsQ.data?.registrations ?? []}
               registrationsLoading={registrationsQ.isLoading}
               registrationsError={registrationsQ.isError}
-              teachers={teachersQ.data?.teachers ?? []}
+              teachers={(teachersQ.data?.teachers ?? []).filter((t) => t.reviewStatus === "approved")}
               onChanged={refreshAll}
               onRetry={refreshAll}
             />
@@ -680,6 +684,8 @@ export function AdminDashboardPage() {
               emails={emailsQ.data?.emails ?? []}
               emailsLoading={emailsQ.isLoading}
               emailsError={emailsQ.isError}
+              teachers={teachersQ.data?.teachers ?? []}
+              onChanged={refreshAll}
               onRetry={refreshAll}
             />
           )}

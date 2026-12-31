@@ -1,5 +1,6 @@
 import { siteCopy } from "@shared-soundz/core";
 import { Collage, LoadError, PageHero } from "@/components/Paper.tsx";
+import { Face, Rating } from "@/components/TeacherParts.tsx";
 import { AppLink } from "@/components/StudioPrimitives.tsx";
 import { useApp } from "@/lib/context.tsx";
 
@@ -77,13 +78,17 @@ export function AboutPage() {
                   key={t.id}
                   className={`paper ${i % 2 ? "paper--b tone-sugar lg:ml-24" : "tone-pear lg:mr-24"} px-7 py-12 md:p-14 grid gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-end`}
                 >
-                  <h3 className="h-name">{t.fullName}</h3>
+                  <div className="space-y-6">
+                    {t.photoUrl && <Face name={t.fullName} url={t.photoUrl} large />}
+                    <h3 className="h-name">{t.fullName}</h3>
+                  </div>
                   <div className="space-y-3 text-[17px] leading-relaxed">
                     <p className="font-semibold">
                       {t.instrumentSpecialisation}, {t.country}
                     </p>
                     <p>{t.biography}</p>
                     <p>{t.qualifications}</p>
+                    {t.rating !== null && <Rating rating={t.rating} reviews={t.reviews} />}
                   </div>
                 </article>
               ))}
@@ -95,7 +100,7 @@ export function AboutPage() {
       <section className="wrap-page py-20 md:py-28 flex flex-wrap items-end justify-between gap-8">
         <h2 className="h-section">Do you teach? Come and play with us.</h2>
         <AppLink to="/careers" className="btn-primary">
-          Apply to teach
+          Teach with us
         </AppLink>
       </section>
     </>

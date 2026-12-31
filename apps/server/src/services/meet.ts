@@ -111,18 +111,29 @@ export function isValidTimeZone(timeZone: string): boolean {
   }
 }
 
+const zoneFormats = new Map<string, Intl.DateTimeFormat>();
+
+function zoneFormat(timeZone: string): Intl.DateTimeFormat {
+  let format = zoneFormats.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+    });
+    zoneFormats.set(timeZone, format);
+  }
+  return format;
+}
+
 /** Milliseconds the zone is ahead of UTC at the given instant. */
-function zoneOffsetMs(instantMs: number, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "numeric",
-    second: "numeric",
-  }).formatToParts(instantMs);
+export function zoneOffsetMs(instantMs: number, timeZone: string): number {
+  const parts = zoneFormat(timeZone).formatToParts(instantMs);
   const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
   const wallMs = Date.UTC(
     get("year"),
@@ -330,14 +341,17 @@ export const programmeSchedule = (prog: typeof programmes.$inferSelect | undefin
     prog?.lessonFrequency ?? "2 sessions per week (45 mins each)",
   );
 
-/** Every lesson of the term, from the first matching weekday after now, so none is in the past. */
+/** The first lesson is at least this far away, so that a teacher has time to prepare. */
+export const LESSON_NOTICE_MS = 24 * 3_600_000;
+
+/** Every lesson of the term, from the first matching weekday after the notice period. */
 export function planLessons(
   reg: typeof registrations.$inferSelect,
   prog: typeof programmes.$inferSelect | undefined,
 ): Array<{ start: string; end: string }> {
   const schedule = programmeSchedule(prog);
   return buildLessonStarts({
-    after: new Date(),
+    after: new Date(Date.now() + LESSON_NOTICE_MS),
     timeZone: reg.timezone,
     weekdays: parsePreferredDays(reg.preferredDays, schedule.sessionsPerWeek),
     ...parsePreferredTime(reg.preferredTime),
@@ -356,6 +370,7 @@ export async function ensureSessionsForRegistration(
   db: SharedSoundzDb,
   reg: typeof registrations.$inferSelect,
   prog: typeof programmes.$inferSelect | undefined,
+  room = "",
 ): Promise<Array<typeof lessonSessions.$inferSelect>> {
   const existing = await db
     .select()
@@ -380,7 +395,9 @@ export async function ensureSessionsForRegistration(
   for (const [index, candidate] of planLessons(reg, prog).entries()) {
     const sessionNum = index + 1;
     const weekNumber = Math.ceil(sessionNum / schedule.sessionsPerWeek);
-    const meet = await createGoogleMeetSpace();
+    const meet = room
+      ? { meetUrl: room, meetSpaceName: "", meetProviderMode: "manual" }
+      : await createGoogleMeetSpace();
     const topic =
       topicPool[(sessionNum - 1) % topicPool.length] ??
       `Week ${weekNumber} · Practical Coaching & Repertoire`;
@@ -388,6 +405,7 @@ export async function ensureSessionsForRegistration(
     rowsToInsert.push({
       id: `lsn_${reg.id.replace(/^reg_/, "")}_${sessionNum}`,
       registrationId: reg.id,
+      teacherId: reg.assignedTeacherId,
       sessionNumber: sessionNum,
       weekNumber,
       topic,

@@ -44,6 +44,10 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+/** Where each kind of account does its work. */
+export const homeFor = (role: string | undefined): string =>
+  role === "admin" ? "/admin" : role === "teacher" ? "/teach" : role ? "/account" : "/login";
+
 const CART_STORAGE_KEY = "ssmc_cart_v1";
 const CURRENCY_STORAGE_KEY = "ssmc_currency_v1";
 

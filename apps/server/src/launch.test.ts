@@ -607,8 +607,9 @@ describe("moving lessons", () => {
     expect(mine.sessions[23].originalStart).toBe(last.scheduledStart);
     expect(mine.termEnd).toBe(mine.sessions[23].scheduledEnd);
 
-    await call(app, "PATCH", `/api/account/sessions/${me.lessons[0].id}/toggle`, { completed: true }, me.cookie);
-    expect((await move(me.lessons[0].id, inDays(last, 21))).status).toBe(409);
+    // A lesson cannot be ticked before it starts
+    const early = await call(app, "PATCH", `/api/account/sessions/${me.lessons[0].id}/toggle`, { completed: true }, me.cookie);
+    expect(early.status).toBe(409);
     const list = await call(app, "GET", `/api/admin/registrations/${me.id}/lessons`, undefined, admin);
     expect(list.data.lessons).toHaveLength(24);
   });

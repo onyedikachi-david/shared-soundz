@@ -15,11 +15,14 @@ export function LessonWeekPicker({
   onChange,
   perWeek,
   minutes,
+  open,
 }: {
   slots: LessonSlots;
   onChange: (next: LessonSlots) => void;
   perWeek: number;
   minutes: number;
+  /** Limits the choice to these "day-hour" slots. Everything is free without it. */
+  open?: Set<string>;
 }) {
   const helpId = useId();
   const [part, setPart] = useState<string>(
@@ -56,13 +59,15 @@ export function LessonWeekPicker({
           <i key={h}>{formatHour(h)}</i>,
           ...LESSON_DAYS.map((d) => {
             const chosen = slots.hour === h && slots.days.includes(d);
+            const taken = open !== undefined && !open.has(`${d}-${h}`);
             return (
               <button
                 key={`${d}-${h}`}
                 type="button"
                 className="slot"
                 aria-pressed={chosen}
-                aria-label={`${DAY_NAMES[d]} ${formatHour(h)}`}
+                disabled={taken && !chosen}
+                aria-label={`${DAY_NAMES[d]} ${formatHour(h)}${taken ? ", not available" : ""}`}
                 onClick={() => onChange(pressSlot(slots, d, h, perWeek))}
               >
                 {chosen ? `${minutes} min` : ""}

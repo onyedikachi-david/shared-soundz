@@ -64,6 +64,19 @@ export interface FacultyDto {
   instrumentSpecialisation: string;
   qualifications: string;
   biography: string;
+  instruments: string[];
+  photoUrl: string;
+  portfolioUrl: string;
+  bookable: boolean;
+  rating: number | null;
+  reviews: number;
+}
+
+/** A teacher who can take a course, with the weekly "day-hour" slots they have left. */
+export interface TeacherOptionDto {
+  id: string;
+  open: string[];
+  reviews: Array<{ rating: number; comment: string; name: string }>;
 }
 
 export interface ShippingZoneDto {
@@ -127,6 +140,7 @@ export interface PaymentVerifyResponse {
   details?: {
     email?: string;
     programmeTitle?: string;
+    teacherName?: string;
     preferredDays?: string;
     preferredTime?: string;
     timezone?: string;

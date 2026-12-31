@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { CURRENCIES, formatMoney, siteCopy } from "@shared-soundz/core";
 import { LessonWeekPicker } from "@/components/LessonWeekPicker.tsx";
+import { Face } from "@/components/TeacherParts.tsx";
 import { PaperPiano } from "@/components/PaperPiano.tsx";
 import { AppLink, ConservatoryImage } from "@/components/StudioPrimitives.tsx";
 import type { ProductDto, ProgrammeDto } from "@/lib/api.ts";
@@ -381,7 +382,7 @@ function BookingDesk({
 
 function TeachersSection() {
   const { bootstrap } = useApp();
-  const faculty = bootstrap?.faculty ?? [];
+  const faculty = (bootstrap?.faculty ?? []).slice(0, 4);
   if (faculty.length === 0) return null;
   return (
     <section className="teach" id="teachers">
@@ -391,7 +392,10 @@ function TeachersSection() {
           {faculty.map((t) => (
             <article key={t.id} className="sheet">
               <h3>{t.fullName}</h3>
-              <p>{t.instrumentSpecialisation}</p>
+              <div>
+                {t.photoUrl && <Face name={t.fullName} url={t.photoUrl} large />}
+                <p>{t.instrumentSpecialisation}</p>
+              </div>
             </article>
           ))}
         </div>

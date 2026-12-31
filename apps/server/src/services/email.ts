@@ -18,7 +18,14 @@ export interface SendEmailInput {
     | "admin_lesson_times_reply"
     | "lesson_moved"
     | "lesson_move_declined"
-    | "admin_lesson_move_request";
+    | "admin_lesson_move_request"
+  | "enrolment_cancelled"
+  | "teacher_approved"
+  | "teacher_notice"
+  | "teacher_bank_changed"
+  | "lesson_tick_reminder"
+  | "admin_new_teacher"
+  | "admin_withdrawal";
 }
 
 export async function sendAndLogEmail(

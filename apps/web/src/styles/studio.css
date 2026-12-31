@@ -158,7 +158,7 @@
   color: var(--ink);
   outline: 2px solid transparent;
   outline-offset: -1px;
-  transition: border-color 150ms ease, outline-color 150ms ease;
+  transition: border-color 150ms ease;
 }
 
 .conservatory-input::placeholder {
@@ -252,6 +252,10 @@ select.conservatory-input {
 .slot:hover {
   background: var(--sugar);
 }
+.slot:disabled {
+  background: repeating-linear-gradient(135deg, var(--line) 0 1px, transparent 1px 7px);
+  cursor: not-allowed;
+}
 .slot[aria-pressed="true"] {
   background: var(--coral);
   box-shadow: 0 5px 0 0 var(--ink);
@@ -298,5 +302,22 @@ select.conservatory-input {
   .animate-pulse,
   .animate-spin {
     animation-duration: 3s;
+  }
+}
+
+.week-hour {
+  min-height: 44px;
+  border-radius: 8px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.week-hour:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (max-width: 40rem) {
+  .week-hour {
+    font-size: 0.9375rem;
   }
 }

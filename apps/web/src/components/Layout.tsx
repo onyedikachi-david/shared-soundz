@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { BRAND } from "@shared-soundz/core";
 import { apiFetch } from "@/lib/api.ts";
-import { useApp } from "@/lib/context.tsx";
+import { homeFor, useApp } from "@/lib/context.tsx";
 import { AppLink, BrandMark, IconSwap, useFocusTrap } from "./StudioPrimitives.tsx";
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
@@ -46,8 +46,8 @@ export function Layout({ children }: { children: ReactNode }) {
   }, [mobileOpen]);
 
   const cleanPath = (path.split("?")[0] || "/").replace(/\/+$/, "") || "/";
-  // Dedicated workspace shells for /admin and /account (each provides its own <main>)
-  if (cleanPath === "/admin" || cleanPath === "/account") {
+  // Dedicated workspace shells for /admin, /account and /teach (each provides its own <main>)
+  if (cleanPath === "/admin" || cleanPath === "/account" || cleanPath === "/teach") {
     return <>{children}</>;
   }
 
@@ -160,10 +160,10 @@ export function Layout({ children }: { children: ReactNode }) {
               </AppLink>
             ) : user ? (
               <AppLink
-                to="/account"
+                to={homeFor(user.role)}
                 className="hidden lg:inline-flex items-center h-10 whitespace-nowrap rounded-full border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink)] px-4 text-[14.5px] font-medium hover:bg-[var(--surface-subtle)] transition-colors"
               >
-                My Studio
+                {user.role === "teacher" ? "My dashboard" : "My Studio"}
               </AppLink>
             ) : (
               <AppLink
@@ -302,7 +302,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 </AppLink>
 
                 <AppLink
-                  to={user?.role === "admin" ? "/admin" : user ? "/account" : "/login"}
+                  to={homeFor(user?.role)}
                   onClick={() => setMobileOpen(false)}
                   className="btn-secondary w-full"
                 >
@@ -354,7 +354,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 { label: "Contact", to: "/contact" },
                 {
                   label: user?.role === "admin" ? "Admin" : user ? "My Studio" : "Sign in",
-                  to: user?.role === "admin" ? "/admin" : user ? "/account" : "/login",
+                  to: homeFor(user?.role),
                 },
               ].map((l) => (
                 <AppLink

@@ -16,6 +16,8 @@ import {
   type AdminPaymentDto,
   type AdminTeacherDto,
 } from "./AdminShared.tsx";
+import { MoneyOverview } from "./MoneyOverview.tsx";
+import { TeacherList } from "./TeacherList.tsx";
 
 export function RecruitmentAdminSection({
   applications,
@@ -36,7 +38,7 @@ export function RecruitmentAdminSection({
   onChanged: () => void;
   onRetry: () => void;
 }) {
-  const [subTab, setSubTab] = useState<"applications" | "faculty">("applications");
+  const [subTab, setSubTab] = useState<"applications" | "faculty">("faculty");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
@@ -70,14 +72,14 @@ export function RecruitmentAdminSection({
   return (
     <div className="space-y-6">
       <div className="space-y-3">
-        <h1 className="font-editorial text-[34px] leading-none text-[var(--ink)]">Recruitment</h1>
+        <h1 className="font-editorial text-[34px] leading-none text-[var(--ink)]">Teachers</h1>
         <SubTabBar
           value={subTab}
           onChange={setSubTab}
-          label="Recruitment management tabs"
+          label="Teachers and applications"
           items={[
-            { id: "applications", label: "Applications", count: applications.length },
-            { id: "faculty", label: "Approved Faculty", count: teachers.length },
+            { id: "faculty", label: "Teachers", count: teachers.length },
+            { id: "applications", label: "CV applications", count: applications.length },
           ]}
         />
       </div>
@@ -161,30 +163,9 @@ export function RecruitmentAdminSection({
           isLoading={teachersLoading}
           isError={teachersError}
           onRetry={onRetry}
-          label="approved faculty"
+          label="teachers"
         >
-          <div className="divide-y divide-[var(--line)] card">
-            {teachers.length === 0 ? (
-              <div className="p-12 text-center text-[15.5px] text-[var(--ink-muted)]">
-                No approved faculty members yet.
-              </div>
-            ) : (
-              teachers.map((t) => (
-                <div
-                  key={t.id}
-                  className="p-5 flex flex-wrap items-center justify-between gap-4 text-[15px]"
-                >
-                  <div>
-                    <div className="font-medium text-[var(--ink)]">{t.fullName}</div>
-                    <div className="text-[14px] text-[var(--ink-muted)]">
-                      {t.email}, {t.country}, {t.instrumentSpecialisation}
-                    </div>
-                  </div>
-                  <StatusPill value={t.active ? "active" : "archived"} />
-                </div>
-              ))
-            )}
-          </div>
+          <TeacherList teachers={teachers} onChanged={onChanged} />
         </QueryStateGuard>
       )}
     </div>
@@ -198,6 +179,8 @@ export function PaymentsAdminSection({
   emails,
   emailsLoading,
   emailsError,
+  teachers,
+  onChanged,
   onRetry,
 }: {
   payments: AdminPaymentDto[];
@@ -206,9 +189,11 @@ export function PaymentsAdminSection({
   emails: AdminEmailDto[];
   emailsLoading: boolean;
   emailsError: boolean;
+  teachers: AdminTeacherDto[];
+  onChanged: () => void;
   onRetry: () => void;
 }) {
-  const [subTab, setSubTab] = useState<"transactions" | "emails">("transactions");
+  const [subTab, setSubTab] = useState<"pay" | "transactions" | "emails">("pay");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
@@ -229,20 +214,23 @@ export function PaymentsAdminSection({
     <div className="space-y-6">
       <div className="space-y-3">
         <h1 className="font-editorial text-[34px] leading-none text-[var(--ink)]">
-          Payments &amp; Emails
+          Money
         </h1>
         <SubTabBar
           value={subTab}
           onChange={setSubTab}
-          label="Payments and email logs"
+          label="Money views"
           items={[
+            { id: "pay", label: "Teacher pay and income" },
             { id: "transactions", label: "Transactions", count: payments.length },
             { id: "emails", label: "Email Log", count: emails.length },
           ]}
         />
       </div>
 
-      {subTab === "transactions" ? (
+      {subTab === "pay" ? (
+        <MoneyOverview teachers={teachers} onChanged={onChanged} />
+      ) : subTab === "transactions" ? (
         <div className="space-y-4">
           <AdminSearchBar
             id="admin-pay-search"
