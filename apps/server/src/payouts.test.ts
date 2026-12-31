@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
-import { payouts, teachers } from "@shared-soundz/db";
+import { emailLogs, payouts, teacherNotices, teachers } from "@shared-soundz/db";
 import { createDatabase } from "@shared-soundz/db/client";
 import { createPaymentService } from "./services/payments.ts";
 import { createPayoutService } from "./services/payouts.ts";
@@ -127,7 +127,7 @@ afterEach(() => {
 
 describe("paying teachers through Bachs", () => {
   test("sends exactly what was earned, once", async () => {
-    const { service, state, row, event } = await setup();
+    const { db, service, state, row, event } = await setup();
     await Promise.all([service.start("p1"), service.start("p1")]);
     expect(state).toMatchObject({ school: 84_000, teacher: 0, bank: 16_000, accounts: 1 });
     expect((await row()).status).toBe("processing");
@@ -139,6 +139,8 @@ describe("paying teachers through Bachs", () => {
     await event("payout.failed", "SSMC-PAY-A-B-1", { error: "late" });
     expect((await row()).status).toBe("paid");
     expect(await service.handleEvent({ type: "refund.paid" })).toBeNull();
+    const news = await db.select().from(teacherNotices);
+    expect(news.map((n) => n.message)).toEqual([expect.stringContaining("for November 2026 to your")]);
   });
 
   for (const step of [
@@ -164,9 +166,11 @@ describe("paying teachers through Bachs", () => {
   }
 
   test("leaves it with the school when the balance is too low, then sends it", async () => {
-    const { state, service, row } = await setup(500);
+    const { db, state, service, row } = await setup(500);
     expect((await service.start("p1"))!.status).toBe("requested");
     expect((await row()).note).toContain("not enough naira");
+    const [email] = await db.select().from(emailLogs).where(eq(emailLogs.kind, "admin_withdrawal"));
+    expect(email!.body).toContain("for November 2026 (");
     expect(state.payouts).toHaveLength(0);
     state.school = 50_000;
     expect((await service.start("p1"))!.status).toBe("processing");

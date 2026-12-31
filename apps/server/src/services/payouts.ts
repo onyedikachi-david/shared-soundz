@@ -1,5 +1,5 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
-import { formatMoney, type Currency } from "@shared-soundz/core";
+import { formatMoney, monthName, type Currency } from "@shared-soundz/core";
 import { payouts, teachers, type SharedSoundzDb } from "@shared-soundz/db";
 import { BachsApiError, majorAmountToDecimal, type BachsApi } from "./bachs.ts";
 import { getAdminNotificationEmail, sendAndLogEmail } from "./email.ts";
@@ -122,7 +122,7 @@ export function createPayoutService(options: {
           amount: majorAmountToDecimal(p.amount),
           currency: "NGN",
           transfer_group: p.reference,
-          description: `Lessons in ${p.month}`,
+          description: `Lessons in ${monthName(p.month)}`,
         },
       }));
     await save(p.id, { transferId: transfer.id });
@@ -159,12 +159,12 @@ export function createPayoutService(options: {
         ? {
             appUrl,
             subject: `You have been paid ${amount}`,
-            message: `We sent ${amount} for ${p.month} to your ${p.bankName} account.`,
+            message: `We sent ${amount} for ${monthName(p.month)} to your ${p.bankName} account.`,
           }
         : {
             appUrl,
             subject: "Your withdrawal did not go through",
-            message: `We could not send ${amount} for ${p.month}.${p.note ? ` ${p.note}` : ""} Check your bank details and withdraw again.`,
+            message: `We could not send ${amount} for ${monthName(p.month)}.${p.note ? ` ${p.note}` : ""} Check your bank details and withdraw again.`,
           },
     );
   }
@@ -218,7 +218,7 @@ export function createPayoutService(options: {
     await sendAndLogEmail(db, {
       recipient: getAdminNotificationEmail(),
       subject: `Withdrawal to pay: ${p.accountName}, ${amount}`,
-      body: `${p.accountName} asks to withdraw ${amount} for ${p.month} (${p.lessons} lessons, all marked as done).\n\n${p.note ? `It was not sent automatically. ${p.note}\n\n` : ""}Reference: ${p.reference}\n\nPay it at ${appUrl}/admin under Money.`,
+      body: `${p.accountName} asks to withdraw ${amount} for ${monthName(p.month)} (${p.lessons} lessons, all marked as done).\n\n${p.note ? `It was not sent automatically. ${p.note}\n\n` : ""}Reference: ${p.reference}\n\nPay it at ${appUrl}/admin under Money.`,
       kind: "admin_withdrawal",
     });
   }

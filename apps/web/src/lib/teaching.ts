@@ -38,9 +38,7 @@ export const currentMonth = (now = Date.now()) =>
 
 const monthDate = (month: string) => new Date(`${month}-01T12:00:00Z`);
 
-/** "January 2027" */
-export const monthName = (month: string) =>
-  monthDate(month).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+export { monthName } from "@shared-soundz/core";
 
 /** "1 February", the day a month opens for withdrawal. */
 export function opensOn(month: string): string {
